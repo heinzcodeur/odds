@@ -1,3 +1,4 @@
+import { footballScores } from './jour2foot/football-scores.js';
 import { validateCombinedTickets } from './src/utils/combinedBets.js';
 import { fetchAndSaveToday, localDateKey } from './jour2foot/footapi-daily.js';
 import { handleProfiles } from './profiles.js';
@@ -466,6 +467,14 @@ export function createApiMiddleware() {
     try {
       if (pathname === '/api/fixtures/today') {
         const params = new URL(request.url, 'http://localhost').searchParams;
+        if (params.get('view') === 'scores' && request.method === 'GET') {
+          const date = params.get('date') ?? localDateKey();
+          const parsed = new Date(`${date}T12:00:00Z`);
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) {
+            return sendJson(response, 400, { error: 'Date de score invalide.' });
+          }
+          return sendJson(response, 200, { scores: await footballScores(date) });
+        }
         if (params.get('view') === 'competitions' && request.method === 'GET') {
           const competitions = await readFootballCompetitions();
           const [[row]] = await pool.execute('SELECT payload FROM daily_fixture_cache WHERE fixture_date=?', [localDateKey()]);

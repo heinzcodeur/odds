@@ -1,3 +1,5 @@
+import Over15Simulation from './components/Over15Simulation.jsx';
+import { over15Averages, over15Changes, over15Market } from './utils/over15Simulation.js';
 import CombinedBets from './components/CombinedBets.jsx';
 import { combinedSummary, validateCombinedTickets } from './utils/combinedBets.js';
 import AutomaticBets from './components/AutomaticBets.jsx';
@@ -12,7 +14,7 @@ import BackOffice from './components/BackOffice.jsx';
 import TodayMatches from './components/TodayMatches.jsx';
 import { History, X } from 'lucide-react';
 import useMatchTimer from './hooks/useMatchTimer.js';
-import { calculatePnL, maxPositionProfit, participantNameKey, timestamp, matchAvailableForAutomaticBets, matchAvailableForCombinedBets } from './utils/betting.js';
+import { calculatePnL, TOTAL_WIN_EXIT_ODDS, maxPositionProfit, participantNameKey, timestamp, matchAvailableForAutomaticBets, matchAvailableForCombinedBets } from './utils/betting.js';
 
 const DEFAULT_MARKET = defaultMarketForSport('football');
 
@@ -358,6 +360,29 @@ export default function App({ onLogout, logoutPending, profile, profiles, onSwit
       marketsRef.current = next;
       setMarkets(next);
     }
+  };
+
+  const over15Baseline = over15Averages(closedBets, matches);
+  const applyOver15Scores = (scores, enabled, today) => {
+    if (saveConflict.current) return;
+    const { open, settle } = over15Changes({
+      scores, matches, active: activeBets, closed: closedBets, averages: over15Baseline,
+      enabled, today, now: Date.now(),
+    });
+    for (const { position, won } of settle) closePosition(position, won ? TOTAL_WIN_EXIT_ODDS : null);
+    if (!open.length) return;
+    const positions = open.filter(({ match }) => (match.markets ?? []).length < 30
+      || match.markets.some(({ id }) => id === over15Market.id)).map(({ id, match }) => ({
+      id, type: 'BACK', tag: 'dry-run', targetProfit: null,
+      entryOdds: over15Baseline.entryOdds, stake: over15Baseline.stake,
+      marketId: over15Market.id, categoryId: over15Market.id, marketName: over15Market.name,
+      matchId: match.id, matchName: `${match.homeTeam} vs ${match.awayTeam}`,
+      matchDate: match.matchDate, matchTime: match.matchTime, timestamp: timestamp(),
+    }));
+    if (!positions.length) return;
+    positions.forEach(ensurePositionMarket);
+    saveImmediately.current = true;
+    setActiveBets((items) => [...positions.filter(({ id }) => !items.some((item) => item.id === id)), ...items]);
   };
 
   const editActivePosition = (bet, changes) => {
@@ -727,6 +752,7 @@ export default function App({ onLogout, logoutPending, profile, profiles, onSwit
           <BetForm betType={betType} setBetType={setBetType} entryOdds={entryOdds} cashoutOdds={betType === 'BACK' ? layOdds : backOdds} stake={stake} setStake={setStake} error={betError} notice={betNotice} matchName={`${teams[0]} vs ${teams[1]}`} marketName={market} onPlace={placeBet} />
         </MatchCard>
         <CombinedBets matches={matches} catalog={marketCatalog} tickets={combinedBets} onSave={saveCombinedBet} onSettle={settleCombinedBet} />
+        <Over15Simulation ready={loaded} averages={over15Baseline} active={activeBets} onScores={applyOver15Scores} />
         <AutomaticBets markets={footballMarketOptions(marketCatalog, matches)} matches={matches} defaultOdds={entryOdds} defaultStake={stake} onCreate={createAutomaticBets} />
       </div>
     </div></main>
