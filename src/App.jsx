@@ -1,10 +1,10 @@
-import Over15Simulation from './components/Over15Simulation.jsx';
-import { over15Averages, over15Changes, over15Market } from './utils/over15Simulation.js';
+import FootballSimulations from './components/FootballSimulations.jsx';
+import { footballSimulationAverages, footballSimulationChanges, footballStrategies, strategyForPosition } from './utils/footballSimulations.js';
 import CombinedBets from './components/CombinedBets.jsx';
 import { combinedSummary, validateCombinedTickets } from './utils/combinedBets.js';
 import AutomaticBets from './components/AutomaticBets.jsx';
 import { defaultMarketForSport, marketFitsSport, footballMarketOptions, marketCategory } from './utils/marketSports.js';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Header from './components/Header.jsx';
 import MatchCard from './components/MatchCard.jsx';
 import BetForm from './components/BetForm.jsx';
@@ -96,7 +96,7 @@ export default function App({ onLogout, logoutPending, profile, profiles, onSwit
 
     const adjustedBackOdds = changes.backOdds;
     if (!previous || !Number.isFinite(adjustedBackOdds) || adjustedBackOdds === Number(previous.backOdds)) return;
-    const reachedMaximum = matchingLayBets.filter((bet) => !bet.targetProfit &&
+    const reachedMaximum = matchingLayBets.filter((bet) => !bet.targetProfit && !strategyForPosition(bet) &&
       calculatePnL(bet.type, bet.entryOdds, adjustedBackOdds, bet.stake) >= maxPositionProfit(bet.type, bet.entryOdds, bet.stake));
     if (!reachedMaximum.length) return;
 
@@ -362,25 +362,45 @@ export default function App({ onLogout, logoutPending, profile, profiles, onSwit
     }
   };
 
-  const over15Baseline = over15Averages(closedBets, matches);
-  const applyOver15Scores = (scores, enabled, today) => {
+  const simulationAverages = useMemo(() => Object.fromEntries(footballStrategies.map((strategy) => [
+    strategy.key, footballSimulationAverages(closedBets, matches, strategy),
+  ])), [closedBets, matches]);
+  const applyFootballScores = (scores, enabled, today) => {
     if (saveConflict.current) return;
-    const { open, settle } = over15Changes({
-      scores, matches, active: activeBets, closed: closedBets, averages: over15Baseline,
+    const { open, settle } = footballSimulationChanges({
+      scores, matches, active: activeBets, closed: closedBets, averages: simulationAverages,
       enabled, today, now: Date.now(),
     });
     for (const { position, won } of settle) closePosition(position, won ? TOTAL_WIN_EXIT_ODDS : null);
-    if (!open.length) return;
-    const positions = open.filter(({ match }) => (match.markets ?? []).length < 30
-      || match.markets.some(({ id }) => id === over15Market.id)).map(({ id, match }) => ({
-      id, type: 'BACK', tag: 'dry-run', targetProfit: null,
-      entryOdds: over15Baseline.entryOdds, stake: over15Baseline.stake,
-      marketId: over15Market.id, categoryId: over15Market.id, marketName: over15Market.name,
-      matchId: match.id, matchName: `${match.homeTeam} vs ${match.awayTeam}`,
-      matchDate: match.matchDate, matchTime: match.matchTime, timestamp: timestamp(),
-    }));
+
+    const marketsByMatch = new Map();
+    const positions = [];
+    for (const { id, match, strategy } of open) {
+      const { marketId, marketName, type, key } = strategy;
+      const originalMarkets = match.id === selectedMatchId ? marketsRef.current : match.markets ?? [];
+      const matchMarkets = marketsByMatch.get(match.id) ?? originalMarkets;
+      if (!matchMarkets.some((market) => market.id === marketId)) {
+        if (matchMarkets.length >= 30) continue;
+        marketsByMatch.set(match.id, [...matchMarkets, { ...DEFAULT_MARKET, id: marketId, name: marketName }]);
+      }
+      positions.push({
+        id, type, tag: 'dry-run', targetProfit: null,
+        entryOdds: simulationAverages[key].entryOdds, stake: simulationAverages[key].stake,
+        marketId, categoryId: marketId, marketName,
+        matchId: match.id, matchName: `${match.homeTeam} vs ${match.awayTeam}`,
+        matchDate: match.matchDate, matchTime: match.matchTime, timestamp: timestamp(),
+      });
+    }
     if (!positions.length) return;
-    positions.forEach(ensurePositionMarket);
+    if (marketsByMatch.size) {
+      setMatches((items) => items.map((match) => marketsByMatch.has(match.id)
+        ? { ...match, markets: marketsByMatch.get(match.id) } : match));
+      const selectedMarkets = marketsByMatch.get(selectedMatchId);
+      if (selectedMarkets) {
+        marketsRef.current = selectedMarkets;
+        setMarkets(selectedMarkets);
+      }
+    }
     saveImmediately.current = true;
     setActiveBets((items) => [...positions.filter(({ id }) => !items.some((item) => item.id === id)), ...items]);
   };
@@ -752,7 +772,7 @@ export default function App({ onLogout, logoutPending, profile, profiles, onSwit
           <BetForm betType={betType} setBetType={setBetType} entryOdds={entryOdds} cashoutOdds={betType === 'BACK' ? layOdds : backOdds} stake={stake} setStake={setStake} error={betError} notice={betNotice} matchName={`${teams[0]} vs ${teams[1]}`} marketName={market} onPlace={placeBet} />
         </MatchCard>
         <CombinedBets matches={matches} catalog={marketCatalog} tickets={combinedBets} onSave={saveCombinedBet} onSettle={settleCombinedBet} />
-        <Over15Simulation ready={loaded} averages={over15Baseline} active={activeBets} onScores={applyOver15Scores} />
+        <FootballSimulations ready={loaded} averages={simulationAverages} active={activeBets} onScores={applyFootballScores} />
         <AutomaticBets markets={footballMarketOptions(marketCatalog, matches)} matches={matches} defaultOdds={entryOdds} defaultStake={stake} onCreate={createAutomaticBets} />
       </div>
     </div></main>
