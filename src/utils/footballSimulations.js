@@ -8,9 +8,9 @@ export function strategyForPosition(position) {
   return footballStrategies.find(({ prefix }) => position.id.startsWith(prefix));
 }
 
-export function footballSimulationAverages(positions, matches, strategy) {
+export function footballSimulationAverages(closedPositions, matches, strategy) {
   const footballIds = new Set(matches.filter(({ sport }) => sport === 'football').map(({ id }) => id));
-  const sample = positions.filter((position) => position.type === strategy.type && position.tag !== 'dry-run'
+  const sample = closedPositions.filter((position) => position.type === strategy.type && position.tag === 'prod'
     && footballIds.has(position.matchId)
     && (position.marketId === strategy.marketId || (position.marketId === 'default' && position.marketName === strategy.marketName))
     && Number.isFinite(position.entryOdds) && position.entryOdds >= 1.01

@@ -4,6 +4,7 @@ data/*.sqlite
 data/*.sqlite-shm
 data/*.sqlite-wal
 .env
+twilio_2FA_recovery_code.txt
 
 # Local credentials and database export
 /db_connect

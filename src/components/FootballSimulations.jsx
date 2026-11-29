@@ -57,7 +57,7 @@ export default function FootballSimulations({ ready, averages, active, onScores 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-semibold text-slate-200">{label} · dry-run</h3>
           <label className="flex items-center gap-2 text-sm text-slate-200">
-            <input type="checkbox" checked={Boolean(enabled[key])} onChange={(event) => {
+            <input type="checkbox" disabled={!ready || !average} checked={Boolean(enabled[key] && average)} onChange={(event) => {
               const checked = event.target.checked;
               setEnabled((current) => ({ ...current, [key]: checked }));
             }} />
@@ -66,8 +66,8 @@ export default function FootballSimulations({ ready, averages, active, onScores 
         </div>
         <p className="text-xs text-slate-400">{average
           ? `Cote moyenne ${average.entryOdds.toFixed(2)} · Mise moyenne ${average.stake.toFixed(2)} € · ${average.count} positions historiques`
-          : `Aucun ${label} de football dans l’historique pour calculer les moyennes.`}</p>
-        {enabled[key] && <p className="text-xs text-slate-400">Laisse OddsBoost ouvert pour suivre les matchs ESPN déjà dans ton calendrier.</p>}
+          : `Ouverture automatique indisponible : aucun ${label} de football clôturé en prod dans ce profil.`}</p>
+        {enabled[key] && average && <p className="text-xs text-slate-400">Laisse OddsBoost ouvert pour suivre les matchs ESPN déjà dans ton calendrier.</p>}
         {positions.length > 0 && <ul className="space-y-1 text-sm text-slate-200">
           {positions.map((position) => {
             const score = scores?.get(position.matchId);
