@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowLeft, History, Pencil } from 'lucide-react';
+import { ArrowLeft, BarChart3, History, Pencil } from 'lucide-react';
 import { calculatePnL, closureDateTime, formatExitOdds, formatMatchDate, getPositionAmounts, localDateKey, matchesHistoryPeriod } from '../utils/betting.js';
 import { teamsForBet, teamsForBets } from '../utils/betTeams.js';
 import SportFilter from './SportFilter.jsx';
@@ -12,6 +12,42 @@ const signedEuros = new Intl.NumberFormat('fr-FR', {
 });
 
 const euros = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
+
+function MarketResultsChart({ bets, resultFor }) {
+  const markets = new Map();
+  for (const bet of bets) {
+    const name = bet.marketName ?? 'Over 1.5 goals';
+    const market = markets.get(name) ?? { name, total: 0, count: 0 };
+    market.total += Math.round(resultFor(bet) * 100);
+    market.count++;
+    markets.set(name, market);
+  }
+  const ranked = [...markets.values()].sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, 'fr'));
+  const scale = ranked.reduce((max, { total }) => Math.max(max, Math.abs(total)), 1);
+
+  return <figure className="rounded-xl border border-slate-800 bg-slate-950 p-4">
+    <figcaption className="mb-4 text-sm font-semibold text-slate-200">Résultat net par marché</figcaption>
+    <ol className="space-y-4">
+      {ranked.map(({ name, total, count }) => {
+        const width = Math.abs(total) / scale * 50;
+        return <li key={name}>
+          <div className="mb-1 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-sm">
+            <span className="min-w-0 break-words text-slate-200">{name} <span className="text-xs text-slate-400">· {count} {count === 1 ? 'position' : 'positions'}</span></span>
+            <strong className={`tabular-nums ${total > 0 ? 'text-emerald-300' : total < 0 ? 'text-rose-300' : 'text-slate-300'}`}>{signedEuros.format(total / 100)}</strong>
+          </div>
+          <div aria-hidden="true" className="relative h-3 rounded bg-slate-900">
+            <span className="absolute inset-y-0 left-1/2 z-10 w-px bg-slate-500" />
+            <span className={`absolute inset-y-0 rounded-sm ${total < 0 ? 'bg-rose-500' : 'bg-emerald-500'}`}
+              style={{ left: `${total < 0 ? 50 - width : 50}%`, width: `${width}%` }} />
+          </div>
+        </li>;
+      })}
+    </ol>
+    <div aria-hidden="true" className="mt-2 grid grid-cols-3 text-xs text-slate-400">
+      <span>Pertes</span><span className="text-center">0 €</span><span className="text-right">Gains</span>
+    </div>
+  </figure>;
+}
 
 function closedAtLabel(bet) {
   const date = closureDateTime(bet.closedAt);
@@ -94,6 +130,7 @@ export default function BetHistory({ bets, matches = [], marketCatalog, onClear,
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [sortOrder, setSortOrder] = useState('recent');
+  const [showMarketChart, setShowMarketChart] = useState(false);
   const [editingBet, setEditingBet] = useState(null);
   const [detailsId, setDetailsId] = useState(null);
   const detailsBet = detailsId ? bets.find((bet) => bet.id === detailsId) : null;
@@ -145,6 +182,11 @@ export default function BetHistory({ bets, matches = [], marketCatalog, onClear,
       </select>
       <select aria-label="Filtrer par résultat" value={resultFilter} onChange={(event) => setResultFilter(event.target.value)} className="rounded-md border border-slate-800 bg-slate-950 px-2 py-1.5 text-[10px] text-slate-300"><option value="all">Tous les résultats</option><option value="lost">Perdus</option><option value="won">Gagnés</option></select><select aria-label="Filtrer par type de pari" value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)} className="rounded-md border border-slate-800 bg-slate-950 px-2 py-1.5 text-[10px] text-slate-300"><option value="all">Tous les types</option><option value="BACK">Back · Pour</option><option value="LAY">Lay · Contre</option></select><select aria-label="Filtrer par marché" value={marketFilter} onChange={(event) => setMarketFilter(event.target.value)} className="max-w-48 rounded-md border border-slate-800 bg-slate-950 px-2 py-1.5 text-[10px] text-slate-300"><option value="all">Tous les marchés</option>{markets.map((market) => <option key={market} value={market}>{market}</option>)}</select><select aria-label="Filtrer l’historique par équipe ou match" value={historyFilter} onChange={(event) => setHistoryFilter(event.target.value)} className="max-w-48 rounded-md border border-slate-800 bg-slate-950 px-2 py-1.5 text-[10px] text-slate-300"><option value="all">Toutes les équipes et matchs</option><optgroup label="Équipes">{teams.map((team) => <option key={`team:${team}`} value={`team:${team}`}>{team}</option>)}</optgroup><optgroup label="Matchs">{matches.map((match) => <option key={`match:${match.id}`} value={`match:${match.id}`}>{match.homeTeam} vs {match.awayTeam}{match.matchDate ? ` · ${match.matchDate}` : ''}</option>)}</optgroup></select><select aria-label="Trier l’historique" value={sortOrder} onChange={(event) => setSortOrder(event.target.value)} className="rounded-md border border-slate-800 bg-slate-950 px-2 py-1.5 text-[10px] text-slate-300"><option value="recent">Plus récents</option><option value="oldest">Plus anciens</option><option value="lowest-pnl">P&amp;L croissant</option><option value="highest-pnl">P&amp;L décroissant</option></select>{bets.length > 0 && <button onClick={onClear} className="text-xs text-slate-500 hover:text-rose-400 transition">Effacer Historique</button>}</div></div>
     <div className="mb-4 flex flex-wrap items-end gap-3">
+      <button type="button" aria-pressed={showMarketChart} onClick={() => setShowMarketChart((shown) => !shown)}
+        className="inline-flex items-center gap-2 rounded-md border border-slate-700 px-3 py-1.5 text-sm text-slate-200 hover:bg-slate-800 aria-pressed:border-indigo-500">
+        <BarChart3 aria-hidden="true" className="h-4 w-4" />
+        {showMarketChart ? 'Afficher la liste' : 'Graphique des marchés'}
+      </button>
       <label className="text-xs text-slate-400">
         Période
         <select value={dateFilter} onChange={(event) => setDateFilter(event.target.value)} className="mt-1 block rounded-md border border-slate-700 bg-slate-950 px-2 py-1.5 text-slate-200">
@@ -191,7 +233,8 @@ export default function BetHistory({ bets, matches = [], marketCatalog, onClear,
       </span>
     </div>
     {visibleBets.length === 0 && <div className="text-center py-6 border border-dashed border-slate-800 rounded-xl text-slate-500 text-xs">{bets.length ? 'Aucune position pour ce filtre.' : 'Aucune position fermée pour le moment.'}</div>}
-    <div className="space-y-2.5 pr-1">{visibleBets.map((bet) => { const amounts = getPositionAmounts(bet.type, bet.entryOdds, bet.stake); const result = resultFor(bet); return <article key={bet.id} className="relative flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800/60 bg-slate-950 p-3 hover:border-slate-600">
+    {showMarketChart && filteredBets.length > 0 && <MarketResultsChart bets={filteredBets} resultFor={resultFor} />}
+    {!showMarketChart && <div className="space-y-2.5 pr-1">{visibleBets.map((bet) => { const amounts = getPositionAmounts(bet.type, bet.entryOdds, bet.stake); const result = resultFor(bet); return <article key={bet.id} className="relative flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800/60 bg-slate-950 p-3 hover:border-slate-600">
       <button
         type="button"
         aria-label={`Voir les détails de la position · ${bet.matchName || 'Match'} · ${bet.marketName || 'Marché'}`}
@@ -199,7 +242,7 @@ export default function BetHistory({ bets, matches = [], marketCatalog, onClear,
         className="absolute inset-0 cursor-pointer rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-400"
       />
       <div className="min-w-0 space-y-1"><div className="text-[10px] text-slate-300">{bet.marketName ?? 'Over 1.5 goals'} <span className="ml-1 rounded border border-slate-700 px-1.5 py-0.5 text-[10px] text-slate-400">{bet.tag ?? 'prod'}</span></div><div className="text-[10px] text-slate-500">{bet.matchName || 'Match'}{bet.matchDate ? ` · ${formatMatchDate(bet.matchDate, bet.matchTime)}` : ''}</div><div className="flex items-center gap-2"><span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${bet.type === 'BACK' ? 'bg-blue-500/20 text-blue-400' : 'bg-rose-500/20 text-rose-400'}`}>{bet.type === 'BACK' ? 'POUR' : 'CONTRE'}</span><span className="text-xs text-slate-300 font-mono">{bet.entryOdds.toFixed(2)} → {formatExitOdds(bet.exitOdds)}</span><span className="text-[10px] text-slate-500 font-mono">({closedAtLabel(bet)})</span></div><div className="text-[11px] text-slate-500">{bet.type === 'LAY' ? `Liability: ${amounts.liability.toFixed(2)} € · Mise Lay: ${amounts.matchedStake.toFixed(2)} €` : `Mise Back: ${Number(bet.stake).toFixed(2)} €`}</div></div><div className="pointer-events-none relative z-10 flex flex-wrap items-center gap-2"><div className="text-right"><div className={`font-mono text-sm font-bold ${result >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>{result >= 0 ? '+' : ''}{result.toFixed(2)} €</div><span className="text-[10px] text-slate-500 uppercase tracking-wider font-semibold">{result < 0 ? 'Perdu' : 'Gagné'} &amp; Sauvegardé</span></div><button type="button" title="Modifier ou supprimer" onClick={() => setEditingBet(bet)} className="pointer-events-auto rounded-lg border border-slate-700 p-2 text-slate-400 hover:bg-slate-800 hover:text-slate-100"><Pencil className="h-4 w-4" /></button></div>
-    </article>; })}</div>
+    </article>; })}</div>}
     {detailsBet && <PositionDetails key={detailsBet.id} bet={detailsBet} result={resultFor(detailsBet)} onComment={onComment} onClose={() => setDetailsId(null)} />}
     {editingBet && <PositionEditor bet={editingBet} matches={matches} marketCatalog={marketCatalog} closed onReopen={() => { onReopen(editingBet); setEditingBet(null); }} onClose={() => setEditingBet(null)} onSave={(changes) => { onEdit(editingBet, changes); setEditingBet(null); }} onDelete={(bet) => { onDelete(bet); setEditingBet(null); }} />}
   </section>;
