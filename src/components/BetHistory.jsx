@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ArrowLeft, BarChart3, History, Pencil } from 'lucide-react';
-import { calculatePnL, closureDateTime, formatExitOdds, formatMatchDate, getPositionAmounts, localDateKey, matchesHistoryPeriod, positionDurationLabel } from '../utils/betting.js';
+import { calculatePnL, closureDateTime, formatExitOdds, formatMatchDate, getPositionAmounts, localDateKey, matchesHistoryPeriod, maxPositionProfit, positionDurationLabel } from '../utils/betting.js';
 import { teamsForBet, teamsForBets } from '../utils/betTeams.js';
 import SportFilter from './SportFilter.jsx';
 import PositionEditor from './PositionEditor.jsx';
@@ -69,6 +69,7 @@ function PositionDetails({ bet, result, onClose, onComment }) {
     ...(bet.type === 'LAY' ? [['Liability', euros.format(liability)]] : []),
     ['Coupure', closedAtLabel(bet) || 'Non renseignée'],
     ['Survie de position', positionDurationLabel(bet)],
+    ['Gain net maximal', euros.format(maxPositionProfit(bet.type, bet.entryOdds, bet.stake))],
   ];
   return (
     <dialog
