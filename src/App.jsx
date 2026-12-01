@@ -331,7 +331,8 @@ export default function App({ onLogout, logoutPending, profile, profiles, onSwit
     saveImmediately.current = true;
     const maxProfitCents = Math.round(maxPositionProfit(betType, parsedOdds, parsedStake) * 100);
     const targetProfit = maxProfitCents > 0 ? Math.ceil(maxProfitCents * 2 / 5) / 100 : null;
-    setActiveBets((bets) => [{ id: `${Date.now()}-${Math.random()}`, type: betType, tag, targetProfit, entryOdds: parsedOdds, stake: parsedStake, marketId: selectedMarketId, categoryId: selectedMarketId, marketName: market, matchId: selectedMatchId, matchName: `${teams[0]} vs ${teams[1]}`, matchDate: currentMatch?.matchDate ?? '', matchTime: currentMatch?.matchTime ?? '', timestamp: timestamp() }, ...bets]);
+    const openedAt = new Date();
+    setActiveBets((bets) => [{ id: `${openedAt.getTime()}-${Math.random()}`, type: betType, tag, targetProfit, entryOdds: parsedOdds, stake: parsedStake, marketId: selectedMarketId, categoryId: selectedMarketId, marketName: market, matchId: selectedMatchId, matchName: `${teams[0]} vs ${teams[1]}`, matchDate: currentMatch?.matchDate ?? '', matchTime: currentMatch?.matchTime ?? '', timestamp: timestamp(openedAt), openedAt: openedAt.toISOString() }, ...bets]);
     return { ok: true };
   };
 
@@ -383,12 +384,13 @@ export default function App({ onLogout, logoutPending, profile, profiles, onSwit
         if (matchMarkets.length >= 30) continue;
         marketsByMatch.set(match.id, [...matchMarkets, { ...DEFAULT_MARKET, id: marketId, name: marketName }]);
       }
+      const openedAt = new Date();
       positions.push({
         id, type, tag: 'dry-run', targetProfit: null,
         entryOdds: simulationAverages[key].entryOdds, stake: simulationAverages[key].stake,
         marketId, categoryId: marketId, marketName,
         matchId: match.id, matchName: `${match.homeTeam} vs ${match.awayTeam}`,
-        matchDate: match.matchDate, matchTime: match.matchTime, timestamp: timestamp(),
+        matchDate: match.matchDate, matchTime: match.matchTime, timestamp: timestamp(openedAt), openedAt: openedAt.toISOString(),
       });
     }
     if (!positions.length) return;
@@ -612,12 +614,13 @@ export default function App({ onLogout, logoutPending, profile, profiles, onSwit
       if (!matchIds.includes(match.id) || match.markets?.some(({ id }) => id === marketId)) return match;
       return { ...match, markets: [...(match.markets ?? []), { id: marketId, name, backOdds: odds, layOdds: odds }] };
     });
+    const openedAt = new Date();
     const positions = chosen.map((match) => ({
       id: crypto.randomUUID(), type, tag: 'dry-run',
       targetProfit: Math.ceil(maxPositionProfit(type, odds, amount) * 40) / 100,
       entryOdds: odds, stake: amount, marketId, categoryId: marketId, marketName: name,
       matchId: match.id, matchName: `${match.homeTeam} vs ${match.awayTeam}`,
-      matchDate: match.matchDate ?? '', matchTime: match.matchTime ?? '', timestamp: timestamp(),
+      matchDate: match.matchDate ?? '', matchTime: match.matchTime ?? '', timestamp: timestamp(openedAt), openedAt: openedAt.toISOString(),
     }));
     saveImmediately.current = true;
     setMatches(nextMatches);

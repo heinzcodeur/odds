@@ -43,8 +43,8 @@ export function formatTimer(seconds) {
   return `${String(minutes).padStart(2, '0')}:${String(remainingSeconds).padStart(2, '0')}`;
 }
 
-export function timestamp() {
-  return new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+export function timestamp(date = new Date()) {
+  return date.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
 
 export function formatMatchDate(date, time = '') {
@@ -80,6 +80,28 @@ export function closureDateTime(closedAt) {
   if (!/^\d{4}-\d{2}-\d{2}T/.test(closedAt)) return null;
   const date = new Date(closedAt);
   return Number.isNaN(date.getTime()) ? null : date;
+}
+
+export function positionDurationLabel(bet) {
+  const closedAt = closureDateTime(bet.closedAt);
+  const openedAt = closureDateTime(bet.openedAt);
+  // Older manual positions encoded the opening time in their ID.
+  const legacyOpening = /^(\d{13})-0\.\d+$/.exec(bet.id);
+  const openingTime = openedAt?.getTime() ?? (legacyOpening ? Number(legacyOpening[1]) : NaN);
+  const elapsed = closedAt ? closedAt.getTime() - openingTime : NaN;
+  if (!Number.isFinite(elapsed) || elapsed < 0) return 'Durée indisponible';
+
+  const seconds = Math.floor(elapsed / 1000);
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor(seconds / 3600) % 24;
+  const minutes = Math.floor(seconds / 60) % 60;
+  const parts = [
+    days && `${days} j`,
+    hours && `${hours} h`,
+    minutes && `${minutes} min`,
+    `${seconds % 60} s`,
+  ];
+  return parts.filter(Boolean).join(' ');
 }
 
 export function historyDateKey(bet) {
