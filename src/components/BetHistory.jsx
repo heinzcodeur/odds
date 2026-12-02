@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowLeft, BarChart3, History, Pencil } from 'lucide-react';
+import { ArrowLeft, BarChart3, History, Pencil, Trophy } from 'lucide-react';
 import { calculatePnL, closureDateTime, formatExitOdds, formatMatchDate, getPositionAmounts, localDateKey, matchesHistoryPeriod, maxPositionProfit, positionDurationLabel } from '../utils/betting.js';
 import { teamsForBet, teamsForBets } from '../utils/betTeams.js';
 import SportFilter from './SportFilter.jsx';
@@ -47,6 +47,44 @@ function MarketResultsChart({ bets, resultFor }) {
       <span>Pertes</span><span className="text-center">0 €</span><span className="text-right">Gains</span>
     </div>
   </figure>;
+}
+
+function PositionRecords({ bets, resultFor, onSelect }) {
+  const records = bets
+    .map((bet) => ({ bet, result: Number(resultFor(bet).toFixed(2)) }))
+    .filter(({ result }) => Number.isFinite(result) && result > 0)
+    .sort((a, b) => b.result - a.result)
+    .slice(0, 3);
+
+  return (
+    <section aria-labelledby="position-records-title" className="mb-4 rounded-xl border border-slate-800 bg-slate-950 p-4">
+      <h3 id="position-records-title" className="flex items-center gap-2 text-sm font-semibold text-slate-200">
+        <Trophy aria-hidden="true" className="h-4 w-4 text-amber-400" /> Record
+      </h3>
+      <p className="mt-1 text-xs text-slate-400">Meilleurs gains nets de tout l’historique</p>
+      {records.length ? (
+        <ol className="mt-3 grid gap-2 sm:grid-cols-3">
+          {records.map(({ bet, result }, index) => (
+            <li key={bet.id} className="min-w-0">
+              <button type="button" onClick={() => onSelect(bet.id)}
+                className="flex h-full w-full items-start gap-3 rounded-lg border border-slate-800 bg-slate-900 p-3 text-left hover:border-emerald-500/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+                <span aria-hidden="true" className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-amber-400/10 text-xs font-semibold text-amber-300">
+                  {index + 1}
+                </span>
+                <span className="min-w-0">
+                  <strong className="block text-base font-semibold tabular-nums text-emerald-300">{signedEuros.format(result)}</strong>
+                  <span className="mt-1 block break-words text-sm text-slate-200">{bet.matchName || 'Match non renseigné'}</span>
+                  <span className="mt-0.5 block break-words text-xs text-slate-400">
+                    {bet.marketName || 'Marché non renseigné'} · {bet.type === 'LAY' ? 'Contre' : 'Pour'} · {bet.tag ?? 'prod'}
+                  </span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ol>
+      ) : <p className="mt-3 text-sm text-slate-400">Aucune position gagnante pour le moment.</p>}
+    </section>
+  );
 }
 
 function closedAtLabel(bet) {
@@ -175,7 +213,9 @@ export default function BetHistory({ bets, matches = [], marketCatalog, onClear,
   if (sortOrder === 'oldest') visibleBets.reverse();
   if (sortOrder === 'lowest-pnl') visibleBets.sort((a, b) => resultFor(a) - resultFor(b));
   if (sortOrder === 'highest-pnl') visibleBets.sort((a, b) => resultFor(b) - resultFor(a));
-  return <section className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl"><div className="flex flex-wrap items-center justify-between gap-2 mb-4"><h3 className="text-base font-semibold text-slate-200 flex items-center gap-2"><History className="w-5 h-5 text-emerald-400" />Historique des Positions Fermées</h3><div className="flex flex-wrap items-center gap-2"><SportFilter value={sportFilter} onChange={setSportFilter} />
+  return <section className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
+    <PositionRecords bets={bets} resultFor={resultFor} onSelect={setDetailsId} />
+    <div className="flex flex-wrap items-center justify-between gap-2 mb-4"><h3 className="text-base font-semibold text-slate-200 flex items-center gap-2"><History className="w-5 h-5 text-emerald-400" />Historique des Positions Fermées</h3><div className="flex flex-wrap items-center gap-2"><SportFilter value={sportFilter} onChange={setSportFilter} />
       <select aria-label="Filtrer par tag" value={tagFilter} onChange={(event) => setTagFilter(event.target.value)}
         className="rounded-md border border-slate-800 bg-slate-950 px-2 py-1.5 text-[10px] text-slate-300">
         <option value="all">Tous les tags</option>
