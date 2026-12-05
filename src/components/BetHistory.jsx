@@ -175,10 +175,23 @@ export default function BetHistory({ bets, matches = [], marketCatalog, onClear,
   const [detailsId, setDetailsId] = useState(null);
   const detailsBet = detailsId ? bets.find((bet) => bet.id === detailsId) : null;
   const teams = teamsForBets(bets, matches);
-  const markets = [...new Set([
-    ...bets.map((bet) => bet.marketName),
-    ...matches.flatMap((match) => (match.markets ?? []).map((market) => market.name)),
+  const sportsByMatch = new Map(matches.map(({ id, sport }) => [id, sport]));
+  const matchesSport = (sport, filter) => filter === 'all' || (sport || 'unknown') === filter;
+  const marketsForSport = (filter) => [...new Set([
+    ...bets.filter((bet) => matchesSport(sportsByMatch.get(bet.matchId), filter)).map((bet) => bet.marketName),
+    ...matches.filter((match) => matchesSport(match.sport, filter))
+      .flatMap((match) => (match.markets ?? []).map((market) => market.name)),
   ].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr'));
+  const markets = marketsForSport(sportFilter);
+  const selectedMarket = markets.includes(marketFilter) ? marketFilter : 'all';
+
+  function changeSport(filter) {
+    setSportFilter(filter);
+    if (marketFilter !== 'all' && !marketsForSport(filter).includes(marketFilter)) {
+      setMarketFilter('all');
+    }
+  }
+
   const resultFor = (bet) => {
     if (Number.isFinite(bet.finalPnL)) return bet.finalPnL;
     return calculatePnL(bet.type, Number(bet.entryOdds), bet.exitOdds, Number(bet.stake));
@@ -190,10 +203,9 @@ export default function BetHistory({ bets, matches = [], marketCatalog, onClear,
   const to = dateFilter === 'range' ? endDate : singleDate;
   const invalidRange = Boolean(from && to && from > to);
   const matchDates = new Map(matches.map((match) => [match.id, match.matchDate]));
-  const sportsByMatch = new Map(matches.map(({ id, sport }) => [id, sport]));
   const filteredBets = bets.filter((bet) => {
     if (tagFilter !== 'all' && (bet.tag ?? 'prod') !== tagFilter) return false;
-    if (sportFilter !== 'all' && (sportsByMatch.get(bet.matchId) || 'unknown') !== sportFilter) return false;
+    if (!matchesSport(sportsByMatch.get(bet.matchId), sportFilter)) return false;
     if (dateFilter === 'matches-today'
       && (matchDates.get(bet.matchId) || bet.matchDate) !== localDateKey(today)) return false;
     if (!matchesHistoryPeriod(bet, from, to)) return false;
@@ -205,7 +217,7 @@ export default function BetHistory({ bets, matches = [], marketCatalog, onClear,
       || (resultFilter === 'lost' && result < 0)
       || (resultFilter === 'won' && result >= 0);
     const matchesType = typeFilter === 'all' || bet.type === typeFilter;
-    const matchesMarket = marketFilter === 'all' || bet.marketName === marketFilter;
+    const matchesMarket = selectedMarket === 'all' || bet.marketName === selectedMarket;
     return matchesTeamOrMatch && matchesResult && matchesType && matchesMarket;
   });
   const totalPnL = Number(filteredBets.reduce((total, bet) => total + resultFor(bet), 0).toFixed(2));
@@ -215,14 +227,14 @@ export default function BetHistory({ bets, matches = [], marketCatalog, onClear,
   if (sortOrder === 'highest-pnl') visibleBets.sort((a, b) => resultFor(b) - resultFor(a));
   return <section className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
     <PositionRecords bets={bets} resultFor={resultFor} onSelect={setDetailsId} />
-    <div className="flex flex-wrap items-center justify-between gap-2 mb-4"><h3 className="text-base font-semibold text-slate-200 flex items-center gap-2"><History className="w-5 h-5 text-emerald-400" />Historique des Positions Fermées</h3><div className="flex flex-wrap items-center gap-2"><SportFilter value={sportFilter} onChange={setSportFilter} />
+    <div className="flex flex-wrap items-center justify-between gap-2 mb-4"><h3 className="text-base font-semibold text-slate-200 flex items-center gap-2"><History className="w-5 h-5 text-emerald-400" />Historique des Positions Fermées</h3><div className="flex flex-wrap items-center gap-2"><SportFilter value={sportFilter} onChange={changeSport} />
       <select aria-label="Filtrer par tag" value={tagFilter} onChange={(event) => setTagFilter(event.target.value)}
         className="rounded-md border border-slate-800 bg-slate-950 px-2 py-1.5 text-[10px] text-slate-300">
         <option value="all">Tous les tags</option>
         <option value="prod">prod</option>
         <option value="dry-run">dry-run</option>
       </select>
-      <select aria-label="Filtrer par résultat" value={resultFilter} onChange={(event) => setResultFilter(event.target.value)} className="rounded-md border border-slate-800 bg-slate-950 px-2 py-1.5 text-[10px] text-slate-300"><option value="all">Tous les résultats</option><option value="lost">Perdus</option><option value="won">Gagnés</option></select><select aria-label="Filtrer par type de pari" value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)} className="rounded-md border border-slate-800 bg-slate-950 px-2 py-1.5 text-[10px] text-slate-300"><option value="all">Tous les types</option><option value="BACK">Back · Pour</option><option value="LAY">Lay · Contre</option></select><select aria-label="Filtrer par marché" value={marketFilter} onChange={(event) => setMarketFilter(event.target.value)} className="max-w-48 rounded-md border border-slate-800 bg-slate-950 px-2 py-1.5 text-[10px] text-slate-300"><option value="all">Tous les marchés</option>{markets.map((market) => <option key={market} value={market}>{market}</option>)}</select><select aria-label="Filtrer l’historique par équipe ou match" value={historyFilter} onChange={(event) => setHistoryFilter(event.target.value)} className="max-w-48 rounded-md border border-slate-800 bg-slate-950 px-2 py-1.5 text-[10px] text-slate-300"><option value="all">Toutes les équipes et matchs</option><optgroup label="Équipes">{teams.map((team) => <option key={`team:${team}`} value={`team:${team}`}>{team}</option>)}</optgroup><optgroup label="Matchs">{matches.map((match) => <option key={`match:${match.id}`} value={`match:${match.id}`}>{match.homeTeam} vs {match.awayTeam}{match.matchDate ? ` · ${match.matchDate}` : ''}</option>)}</optgroup></select><select aria-label="Trier l’historique" value={sortOrder} onChange={(event) => setSortOrder(event.target.value)} className="rounded-md border border-slate-800 bg-slate-950 px-2 py-1.5 text-[10px] text-slate-300"><option value="recent">Plus récents</option><option value="oldest">Plus anciens</option><option value="lowest-pnl">P&amp;L croissant</option><option value="highest-pnl">P&amp;L décroissant</option></select>{bets.length > 0 && <button onClick={onClear} className="text-xs text-slate-500 hover:text-rose-400 transition">Effacer Historique</button>}</div></div>
+      <select aria-label="Filtrer par résultat" value={resultFilter} onChange={(event) => setResultFilter(event.target.value)} className="rounded-md border border-slate-800 bg-slate-950 px-2 py-1.5 text-[10px] text-slate-300"><option value="all">Tous les résultats</option><option value="lost">Perdus</option><option value="won">Gagnés</option></select><select aria-label="Filtrer par type de pari" value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)} className="rounded-md border border-slate-800 bg-slate-950 px-2 py-1.5 text-[10px] text-slate-300"><option value="all">Tous les types</option><option value="BACK">Back · Pour</option><option value="LAY">Lay · Contre</option></select><select aria-label="Filtrer par marché" value={selectedMarket} onChange={(event) => setMarketFilter(event.target.value)} className="max-w-48 rounded-md border border-slate-800 bg-slate-950 px-2 py-1.5 text-[10px] text-slate-300"><option value="all">Tous les marchés</option>{markets.map((market) => <option key={market} value={market}>{market}</option>)}</select><select aria-label="Filtrer l’historique par équipe ou match" value={historyFilter} onChange={(event) => setHistoryFilter(event.target.value)} className="max-w-48 rounded-md border border-slate-800 bg-slate-950 px-2 py-1.5 text-[10px] text-slate-300"><option value="all">Toutes les équipes et matchs</option><optgroup label="Équipes">{teams.map((team) => <option key={`team:${team}`} value={`team:${team}`}>{team}</option>)}</optgroup><optgroup label="Matchs">{matches.map((match) => <option key={`match:${match.id}`} value={`match:${match.id}`}>{match.homeTeam} vs {match.awayTeam}{match.matchDate ? ` · ${match.matchDate}` : ''}</option>)}</optgroup></select><select aria-label="Trier l’historique" value={sortOrder} onChange={(event) => setSortOrder(event.target.value)} className="rounded-md border border-slate-800 bg-slate-950 px-2 py-1.5 text-[10px] text-slate-300"><option value="recent">Plus récents</option><option value="oldest">Plus anciens</option><option value="lowest-pnl">P&amp;L croissant</option><option value="highest-pnl">P&amp;L décroissant</option></select>{bets.length > 0 && <button onClick={onClear} className="text-xs text-slate-500 hover:text-rose-400 transition">Effacer Historique</button>}</div></div>
     <div className="mb-4 flex flex-wrap items-end gap-3">
       <button type="button" aria-pressed={showMarketChart} onClick={() => setShowMarketChart((shown) => !shown)}
         className="inline-flex items-center gap-2 rounded-md border border-slate-700 px-3 py-1.5 text-sm text-slate-200 hover:bg-slate-800 aria-pressed:border-indigo-500">
