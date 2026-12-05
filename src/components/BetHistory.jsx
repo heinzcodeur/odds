@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { ArrowLeft, BarChart3, History, Pencil, Trophy } from 'lucide-react';
-import { calculatePnL, closureDateTime, formatExitOdds, formatMatchDate, getPositionAmounts, localDateKey, matchesHistoryPeriod, maxPositionProfit, positionDurationLabel } from '../utils/betting.js';
+import { MATCH_SPORTS, calculatePnL, closureDateTime, formatExitOdds, formatMatchDate, getPositionAmounts, localDateKey, matchesHistoryPeriod, maxPositionProfit, positionDurationLabel } from '../utils/betting.js';
 import { teamsForBet, teamsForBets } from '../utils/betTeams.js';
+import { presetMarketSport } from '../utils/marketSports.js';
 import SportFilter from './SportFilter.jsx';
 import PositionEditor from './PositionEditor.jsx';
 
@@ -49,7 +50,7 @@ function MarketResultsChart({ bets, resultFor }) {
   </figure>;
 }
 
-function PositionRecords({ bets, resultFor, onSelect }) {
+function PositionRecords({ bets, resultFor, onSelect, sportFilter }) {
   const records = bets
     .map((bet) => ({ bet, result: Number(resultFor(bet).toFixed(2)) }))
     .filter(({ result }) => Number.isFinite(result) && result > 0)
@@ -61,7 +62,9 @@ function PositionRecords({ bets, resultFor, onSelect }) {
       <h3 id="position-records-title" className="flex items-center gap-2 text-sm font-semibold text-slate-200">
         <Trophy aria-hidden="true" className="h-4 w-4 text-amber-400" /> Record
       </h3>
-      <p className="mt-1 text-xs text-slate-400">Meilleurs gains nets de tout l’historique</p>
+      <p className="mt-1 text-xs text-slate-400">{sportFilter === 'all'
+        ? 'Meilleurs gains nets de tout l’historique'
+        : `Meilleurs gains nets · ${MATCH_SPORTS[sportFilter] ?? 'Sport non renseigné'} · Toutes les dates`}</p>
       {records.length ? (
         <ol className="mt-3 grid gap-2 sm:grid-cols-3">
           {records.map(({ bet, result }, index) => (
@@ -158,7 +161,44 @@ function PositionDetails({ bet, result, onClose, onComment }) {
   );
 }
 
-export default function BetHistory({ bets, matches = [], marketCatalog, onClear, onEdit, onDelete, onReopen, onComment }) {
+function historySportFilter(bets, matches, marketCatalog) {
+  const matchSports = new Map(matches.map(({ id, sport }) => [id, sport]));
+  const catalogSports = new Map(marketCatalog.map(({ id, sport }) => [id, sport]));
+  const labelKey = (name) => name?.trim().toLocaleLowerCase('fr');
+  const idsByLabel = new Map();
+  for (const { id, name } of marketCatalog) {
+    const key = labelKey(name);
+    if (!idsByLabel.has(key)) idsByLabel.set(key, []);
+    idsByLabel.get(key).push(id);
+  }
+
+  // Older matches can share the same quote list across sports.
+  // Infer unclassified markets from actual closed positions.
+  const recordedSports = new Map();
+  for (const { matchId, marketId } of bets) {
+    const sport = matchSports.get(matchId);
+    if (!marketId || !sport) continue;
+    if (!recordedSports.has(marketId)) recordedSports.set(marketId, new Set());
+    recordedSports.get(marketId).add(sport);
+  }
+  function marketSport(id) {
+    const recorded = recordedSports.get(id);
+    return presetMarketSport(id) ?? catalogSports.get(id)
+      ?? (recorded?.size === 1 ? recorded.values().next().value : undefined);
+  }
+
+  return (bet, filter) => {
+    const matchSport = matchSports.get(bet.matchId);
+    if (filter === 'unknown') return !matchSport;
+    if (marketSport(bet.marketId) !== filter || (matchSport && matchSport !== filter)) return false;
+
+    // A snapshot can carry the label of a different catalogue market.
+    const labelledIds = idsByLabel.get(labelKey(bet.marketName));
+    return !labelledIds || labelledIds.some((id) => id === bet.marketId || marketSport(id) === filter);
+  };
+}
+
+export default function BetHistory({ bets, matches = [], marketCatalog = [], onClear, onEdit, onDelete, onReopen, onComment }) {
   const [tagFilter, setTagFilter] = useState('all');
   const [sportFilter, setSportFilter] = useState('all');
   const [historyFilter, setHistoryFilter] = useState('all');
@@ -175,19 +215,20 @@ export default function BetHistory({ bets, matches = [], marketCatalog, onClear,
   const [detailsId, setDetailsId] = useState(null);
   const detailsBet = detailsId ? bets.find((bet) => bet.id === detailsId) : null;
   const teams = teamsForBets(bets, matches);
-  const sportsByMatch = new Map(matches.map(({ id, sport }) => [id, sport]));
-  const matchesSport = (sport, filter) => filter === 'all' || (sport || 'unknown') === filter;
-  const marketsForSport = (filter) => [...new Set([
-    ...bets.filter((bet) => matchesSport(sportsByMatch.get(bet.matchId), filter)).map((bet) => bet.marketName),
-    ...matches.filter((match) => matchesSport(match.sport, filter))
+  const matchesSport = historySportFilter(bets, matches, marketCatalog);
+  const betsForSport = (filter) => filter === 'all' ? bets : bets.filter((bet) => matchesSport(bet, filter));
+  const marketNames = (sportBets, filter) => [...new Set([
+    ...sportBets.map((bet) => bet.marketName),
+    ...matches.filter(({ sport }) => filter === 'all' || (filter === 'unknown' && !sport))
       .flatMap((match) => (match.markets ?? []).map((market) => market.name)),
   ].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr'));
-  const markets = marketsForSport(sportFilter);
+  const sportBets = betsForSport(sportFilter);
+  const markets = marketNames(sportBets, sportFilter);
   const selectedMarket = markets.includes(marketFilter) ? marketFilter : 'all';
 
   function changeSport(filter) {
     setSportFilter(filter);
-    if (marketFilter !== 'all' && !marketsForSport(filter).includes(marketFilter)) {
+    if (marketFilter !== 'all' && !marketNames(betsForSport(filter), filter).includes(marketFilter)) {
       setMarketFilter('all');
     }
   }
@@ -203,9 +244,8 @@ export default function BetHistory({ bets, matches = [], marketCatalog, onClear,
   const to = dateFilter === 'range' ? endDate : singleDate;
   const invalidRange = Boolean(from && to && from > to);
   const matchDates = new Map(matches.map((match) => [match.id, match.matchDate]));
-  const filteredBets = bets.filter((bet) => {
+  const filteredBets = sportBets.filter((bet) => {
     if (tagFilter !== 'all' && (bet.tag ?? 'prod') !== tagFilter) return false;
-    if (!matchesSport(sportsByMatch.get(bet.matchId), sportFilter)) return false;
     if (dateFilter === 'matches-today'
       && (matchDates.get(bet.matchId) || bet.matchDate) !== localDateKey(today)) return false;
     if (!matchesHistoryPeriod(bet, from, to)) return false;
@@ -226,7 +266,7 @@ export default function BetHistory({ bets, matches = [], marketCatalog, onClear,
   if (sortOrder === 'lowest-pnl') visibleBets.sort((a, b) => resultFor(a) - resultFor(b));
   if (sortOrder === 'highest-pnl') visibleBets.sort((a, b) => resultFor(b) - resultFor(a));
   return <section className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
-    <PositionRecords bets={bets} resultFor={resultFor} onSelect={setDetailsId} />
+    <PositionRecords bets={sportBets} resultFor={resultFor} onSelect={setDetailsId} sportFilter={sportFilter} />
     <div className="flex flex-wrap items-center justify-between gap-2 mb-4"><h3 className="text-base font-semibold text-slate-200 flex items-center gap-2"><History className="w-5 h-5 text-emerald-400" />Historique des Positions Fermées</h3><div className="flex flex-wrap items-center gap-2"><SportFilter value={sportFilter} onChange={changeSport} />
       <select aria-label="Filtrer par tag" value={tagFilter} onChange={(event) => setTagFilter(event.target.value)}
         className="rounded-md border border-slate-800 bg-slate-950 px-2 py-1.5 text-[10px] text-slate-300">
