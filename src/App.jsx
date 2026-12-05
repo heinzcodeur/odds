@@ -814,11 +814,6 @@ export default function App({ onLogout, logoutPending, profile, profiles, onSwit
     setHistoryOpen(false);
   };
 
-  const clearHistory = () => {
-    saveImmediately.current = true;
-    setClosedBets([]);
-  };
-
   const showActivePositions = () => {
     activePositionsDialog.current.showModal();
     setActivePositionsOpen(true);
@@ -940,7 +935,7 @@ export default function App({ onLogout, logoutPending, profile, profiles, onSwit
     {historyOpen && <div className="fixed inset-0 z-50 bg-slate-950">
       <div role="dialog" aria-modal="true" aria-labelledby="history-modal-title" className="h-full w-full overflow-y-auto bg-slate-950 p-4 sm:p-8">
         <div className="sticky top-0 z-10 mb-4 flex items-center justify-between border-b border-slate-800 bg-slate-950/95 pb-3 backdrop-blur"><h2 id="history-modal-title" className="text-lg font-semibold text-slate-100">Historique des positions</h2><button type="button" onClick={() => setHistoryOpen(false)} aria-label="Fermer l’historique" className="rounded-lg p-2 text-slate-400 transition hover:bg-slate-800 hover:text-white"><X className="h-5 w-5" /></button></div>
-        <BetHistory bets={closedBets} matches={matches} marketCatalog={marketCatalog} onClear={clearHistory} onEdit={editClosedPosition} onDelete={deleteClosedPosition} onReopen={reopenPosition} onComment={savePositionComment} />
+        <BetHistory bets={closedBets} matches={matches} marketCatalog={marketCatalog} onEdit={editClosedPosition} onDelete={deleteClosedPosition} onReopen={reopenPosition} onComment={savePositionComment} />
       </div>
     </div>}
     {backOfficeTab && (
