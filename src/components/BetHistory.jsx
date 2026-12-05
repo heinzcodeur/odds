@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ArrowLeft, BarChart3, History, Pencil, Trophy } from 'lucide-react';
-import { MATCH_SPORTS, calculatePnL, closureDateTime, formatExitOdds, formatMatchDate, getPositionAmounts, localDateKey, matchesHistoryPeriod, maxPositionProfit, positionDurationLabel } from '../utils/betting.js';
+import { MATCH_SPORTS, closedPositionPnL as resultFor, closureDateTime, formatExitOdds, formatMatchDate, getPositionAmounts, localDateKey, matchesHistoryPeriod, maxPositionProfit, positionDurationLabel } from '../utils/betting.js';
 import { teamsForBet, teamsForBets } from '../utils/betTeams.js';
 import { presetMarketSport } from '../utils/marketSports.js';
 import SportFilter from './SportFilter.jsx';
@@ -233,10 +233,6 @@ export default function BetHistory({ bets, matches = [], marketCatalog = [], onE
     }
   }
 
-  const resultFor = (bet) => {
-    if (Number.isFinite(bet.finalPnL)) return bet.finalPnL;
-    return calculatePnL(bet.type, Number(bet.entryOdds), bet.exitOdds, Number(bet.stake));
-  };
   const today = new Date();
   const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
   const singleDate = { today: localDateKey(today), yesterday: localDateKey(yesterday), exact: specificDate }[dateFilter];

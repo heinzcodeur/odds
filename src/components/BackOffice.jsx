@@ -1,5 +1,6 @@
 import { marketCategory, presetMarketSport } from '../utils/marketSports.js';
 import ProfileMenu from './ProfileMenu.jsx';
+import MatchPositions from './MatchPositions.jsx';
 import { participantsForSport } from '../utils/betTeams.js';
 import { MATCH_SPORTS } from '../utils/betting.js';
 import React, { useEffect, useState } from 'react';
@@ -88,8 +89,10 @@ function FootballCompetitionSettings() {
   </section>;
 }
 
-export default function BackOffice({ profile, profiles, onCreateProfile, onSwitchProfile, matches, onUpdateMatches, marketCatalog, onSaveMarket, initialTab, participants, onAddParticipant, onCreateMatch, getDeletionPlan, onDeleteItem, saveStatus, bankroll, onUpdateBankroll, onClose }) {
+export default function BackOffice({ profile, profiles, onCreateProfile, onSwitchProfile, matches, activeBets, closedBets, pnlFor, onUpdateMatches, marketCatalog, onSaveMarket, initialTab, participants, onAddParticipant, onCreateMatch, getDeletionPlan, onDeleteItem, saveStatus, bankroll, onUpdateBankroll, onClose }) {
   const [activeTab, setActiveTab] = useState(initialTab);
+  const [positionsMatchId, setPositionsMatchId] = useState(null);
+  const positionsMatch = matches.find(({ id }) => id === positionsMatchId);
   const [editingMatchId, setEditingMatchId] = useState(null);
   const [matchDraft, setMatchDraft] = useState(null);
   const [marketDraft, setMarketDraft] = useState(null);
@@ -277,9 +280,11 @@ export default function BackOffice({ profile, profiles, onCreateProfile, onSwitc
                               )}
                             </div>
                           ) : (
-                            <div className="font-semibold text-slate-100">
-                              {match.homeTeam} <span className="text-slate-500 mx-1">vs</span> {match.awayTeam}
-                            </div>
+                            <button type="button" aria-haspopup="dialog" title="Voir les positions du match"
+                              onClick={() => setPositionsMatchId(match.id)}
+                              className="min-h-8 text-left font-semibold text-indigo-200 underline decoration-indigo-400/40 underline-offset-4 hover:text-white hover:decoration-indigo-300">
+                              {match.homeTeam} <span className="mx-1 text-slate-400">vs</span> {match.awayTeam}
+                            </button>
                           )}
                         </td>
                         <td className="px-4 py-4 text-slate-400">
@@ -510,6 +515,8 @@ export default function BackOffice({ profile, profiles, onCreateProfile, onSwitc
           )}
         </main>
       </div>
+      {positionsMatch && <MatchPositions match={positionsMatch} activeBets={activeBets} closedBets={closedBets}
+        pnlFor={pnlFor} onClose={() => setPositionsMatchId(null)} />}
       {pendingDelete && (
         <dialog
           ref={(dialog) => { if (dialog && !dialog.open) dialog.showModal(); }}

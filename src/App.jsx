@@ -952,6 +952,9 @@ export default function App({ onLogout, logoutPending, profile, profiles, onSwit
       return true;
     }}
         matches={matches}
+        activeBets={activeBets}
+        closedBets={closedBets}
+        pnlFor={pnlFor}
         marketCatalog={marketCatalog}
         onSaveMarket={saveCatalogMarket}
         initialTab={backOfficeTab}

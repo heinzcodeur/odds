@@ -30,6 +30,11 @@ export function calculatePnL(type, entryOdds, currentOdds, amount) {
   return Math.min(amount * oddsChange, maxPositionProfit(type, entryOdds, amount));
 }
 
+export function closedPositionPnL(bet) {
+  if (Number.isFinite(bet.finalPnL)) return bet.finalPnL;
+  return calculatePnL(bet.type, Number(bet.entryOdds), bet.exitOdds, Number(bet.stake));
+}
+
 export function maxPositionProfit(type, entryOdds, amount) {
   return type === 'LAY' ? amount : amount * Math.max(0, entryOdds - 1);
 }
