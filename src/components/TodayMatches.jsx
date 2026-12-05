@@ -62,6 +62,11 @@ export default function TodayMatches({ matches, selectedMatchId, onSelectMatch, 
                 className="flex h-12 w-full items-center gap-3 rounded-lg border border-slate-800 bg-slate-950 px-3 py-1 text-left text-sm leading-tight text-slate-200 hover:border-indigo-400 aria-pressed:border-indigo-500 lg:h-auto lg:py-2 lg:leading-normal">
                 <span className="shrink-0 font-mono text-indigo-300">{match.matchTime.slice(0, 5)}</span>
                 <span className="line-clamp-2 min-w-0 break-words lg:line-clamp-none">{match.homeTeam} – {match.awayTeam}</span>
+                {match.id.startsWith('demo-kickoff-') && (
+                  <span className="ml-auto shrink-0 text-xs text-slate-400">
+                    {parisTime.slice(11, 16) < match.matchTime.slice(0, 5) ? 'Test à venir' : 'Test démarré'}
+                  </span>
+                )}
               </button>
             </li>
           ))}

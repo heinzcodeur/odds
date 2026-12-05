@@ -2,11 +2,11 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { closeDatabase, createApiMiddleware, startDailyFootballRefresh } from './database.js';
+import { closeDatabase, createApiMiddleware, startDailyFootballRefresh, startLocalKickoffs } from './database.js';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
 const dist = join(root, 'dist');
-const api = createApiMiddleware();
+const api = createApiMiddleware({ localKickoffs: true });
 const contentTypes = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 
 const server = createServer((request, response) => {
@@ -36,6 +36,7 @@ const server = createServer((request, response) => {
 const port = Number(process.env.PORT ?? 5173);
 server.listen(port, '127.0.0.1', () => {
   server.once('close', startDailyFootballRefresh());
+  server.once('close', startLocalKickoffs());
   console.log(`OddsBoost disponible sur http://localhost:${port}`);
 });
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => server.close(async () => { await closeDatabase(); }));

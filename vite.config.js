@@ -1,11 +1,12 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
-import { createApiMiddleware, startDailyFootballRefresh } from './database.js';
+import { createApiMiddleware, startDailyFootballRefresh, startLocalKickoffs } from './database.js';
 
 function configureOddsServer(server) {
-  server.middlewares.use(createApiMiddleware());
+  server.middlewares.use(createApiMiddleware({ localKickoffs: true }));
   const stopRefresh = startDailyFootballRefresh();
-  server.httpServer?.once('close', stopRefresh);
+  const stopKickoffs = startLocalKickoffs();
+  server.httpServer?.once('close', () => { stopRefresh(); stopKickoffs(); });
 }
 
 export default defineConfig({

@@ -14,7 +14,7 @@ import BackOffice from './components/BackOffice.jsx';
 import TodayMatches from './components/TodayMatches.jsx';
 import { History, X } from 'lucide-react';
 import useMatchTimer from './hooks/useMatchTimer.js';
-import { calculatePnL, TOTAL_WIN_EXIT_ODDS, maxPositionProfit, participantNameKey, timestamp, matchAvailableForAutomaticBets, matchAvailableForCombinedBets } from './utils/betting.js';
+import { calculatePnL, TOTAL_WIN_EXIT_ODDS, maxPositionProfit, participantNameKey, timestamp, oppositeOpeningOdds, matchAvailableForAutomaticBets, matchAvailableForCombinedBets } from './utils/betting.js';
 
 const DEFAULT_MARKET = defaultMarketForSport('football');
 
@@ -24,8 +24,36 @@ function marketsForMatch(match, fallback = []) {
     ? markets : [...markets, defaultMarketForSport(match.sport)];
 }
 
+function newItems(items, additions) {
+  const known = new Set(items.map(({ id }) => id));
+  return additions.filter(({ id }) => {
+    if (known.has(id)) return false;
+    known.add(id);
+    return true;
+  });
+}
+
+function appendNewItems(items, additions) {
+  return [...items, ...newItems(items, additions)];
+}
+
+function mergeKickoffPositions(items, sync) {
+  const additions = [...sync].reverse().flatMap(({ positions }) => positions);
+  return [...newItems(items, additions), ...items];
+}
+
+function mergeKickoffMarketsInMatch(match, sync) {
+  const additions = sync.flatMap(({ matches }) => matches.find(({ id }) => id === match.id)?.markets ?? []);
+  return additions.length ? { ...match, markets: appendNewItems(match.markets ?? [], additions) } : match;
+}
+
 export default function App({ onLogout, logoutPending, profile, profiles, onSwitchProfile, onCreateProfile }) {
   const [confirmExit, setConfirmExit] = useState(false);
+  const localKickoffs = ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname);
+  const [kickoffPlans, setKickoffPlans] = useState([]);
+  const [kickoffConnected, setKickoffConnected] = useState(false);
+  const kickoffOverlay = useRef([]);
+
 
   useEffect(() => {
     if (!window.history.state?.oddsExitGuard) {
@@ -116,6 +144,8 @@ export default function App({ onLogout, logoutPending, profile, profiles, onSwit
   const [combinedBets, setCombinedBets] = useState([]);
   const [activeBets, setActiveBets] = useState([]);
   const [closedBets, setClosedBets] = useState([]);
+  const [activePositionsOpen, setActivePositionsOpen] = useState(false);
+  const activePositionsDialog = useRef(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [backOfficeTab, setBackOfficeTab] = useState(null);
   const [betError, setBetError] = useState('');
@@ -215,6 +245,67 @@ export default function App({ onLogout, logoutPending, profile, profiles, onSwit
       .catch((error) => setSaveStatus(`Base indisponible : ${error.message}`));
   }, []);
 
+  async function requestKickoff(method = 'GET', body, revision = '', signal) {
+    const url = '/api/kickoff' + (revision ? '?revision=' + encodeURIComponent(revision) : '');
+    const response = await fetch(url, {
+      method, signal, cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', 'X-Odds-Profile': profile.id },
+      body: body && JSON.stringify(body),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Planification indisponible.');
+    return data;
+  }
+
+  function applyKickoffSync({ sync, revision }) {
+    if (!sync?.length) return;
+    stateRevision.current = revision;
+    kickoffOverlay.current.push(...sync);
+    setActiveBets((positions) => mergeKickoffPositions(positions, sync));
+    setMatches((items) => items.map((match) => mergeKickoffMarketsInMatch(match, sync)));
+    setMarkets((items) => {
+      const updated = mergeKickoffMarketsInMatch({ id: selectedMatchId, markets: items }, sync).markets;
+      marketsRef.current = updated;
+      return updated;
+    });
+    setMarketCatalog((catalog) => appendNewItems(catalog, sync.flatMap((transition) => transition.catalog)));
+    const count = sync.reduce((total, { positions }) => total + positions.length, 0);
+    if (count) setBetNotice(count === 1 ? 'Position dry-run ouverte au coup d’envoi.' : `${count} positions dry-run ouvertes au coup d’envoi.`);
+  }
+
+  useEffect(() => {
+    if (!loaded || !localKickoffs) return;
+    const controller = new AbortController();
+    let timer;
+    function poll() {
+      const step = saveQueue.current.then(async () => {
+        if (controller.signal.aborted) return;
+        try {
+          const result = await requestKickoff('GET', undefined, stateRevision.current, controller.signal);
+          if (!controller.signal.aborted) {
+            setKickoffConnected(true);
+            setKickoffPlans(result.plans);
+            applyKickoffSync(result);
+          }
+        } catch {
+          if (!controller.signal.aborted) setKickoffConnected(false);
+        }
+      });
+      saveQueue.current = step;
+      void step.finally(() => {
+        if (!controller.signal.aborted) timer = window.setTimeout(poll, 2000);
+      });
+    }
+    poll();
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [loaded, localKickoffs, profile.id, selectedMatchId]);
+
+  async function changeKickoffPlans(method, body) {
+    const result = await requestKickoff(method, body);
+    setKickoffPlans(result.plans);
+    return result;
+  }
+
   // Save periodic clock progress every 30 seconds and use the latest tick in other saves.
   const clockCheckpoint = Math.floor((elapsedMinutes * 60 + 0.000001) / 30);
   const clockState = useRef();
@@ -236,6 +327,10 @@ export default function App({ onLogout, logoutPending, profile, profiles, onSwit
       });
     };
     latestSave.current = save;
+    if (kickoffOverlay.current.every(({ positions }) =>
+      positions.every(({ id }) => activeBets.some((position) => position.id === id)))) {
+      kickoffOverlay.current = [];
+    }
     if (saveImmediately.current) {
       saveImmediately.current = false;
       window.clearTimeout(saveTimeout.current);
@@ -252,11 +347,30 @@ export default function App({ onLogout, logoutPending, profile, profiles, onSwit
       const catalogChanges = [...pendingMarketChanges.current.values()];
       const catalogDeletions = [...pendingCatalogDeletions.current.values()];
       try {
-        const response = await fetch('/api/state', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json', 'X-Odds-Profile': profile.id },
-          body: JSON.stringify({ revision: stateRevision.current, bankroll, markets, selectedMarketId, matches, selectedMatchId, odds: backOdds, backOdds, layOdds, market, ...clockState.current, isRunning, betType, entryOdds, stake, teams: [homeTeam, awayTeam], activeBets, closedBets, combinedBets, marketCatalogChanges: catalogChanges, catalogDeletions }),
-        });
+        const submit = () => {
+          const sync = kickoffOverlay.current;
+          return fetch('/api/state', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json', 'X-Odds-Profile': profile.id },
+            body: JSON.stringify({
+              revision: stateRevision.current, bankroll,
+              markets: mergeKickoffMarketsInMatch({ id: selectedMatchId, markets }, sync).markets,
+              selectedMarketId, matches: matches.map((match) => mergeKickoffMarketsInMatch(match, sync)), selectedMatchId,
+              odds: backOdds, backOdds, layOdds, market, ...clockState.current, isRunning, betType, entryOdds, stake,
+              teams: [homeTeam, awayTeam], activeBets: mergeKickoffPositions(activeBets, sync),
+              closedBets, combinedBets, marketCatalogChanges: catalogChanges, catalogDeletions,
+            }),
+          });
+        };
+        let response = await submit();
+        if (response.status === 409 && localKickoffs) {
+          const data = await requestKickoff('GET', undefined, stateRevision.current);
+          if (data.sync?.length) {
+            applyKickoffSync(data);
+            setKickoffPlans(data.plans);
+            response = await submit();
+          }
+        }
         if (response.status === 409) saveConflict.current = true;
         const result = await response.json();
         if (!response.ok) {
@@ -329,6 +443,8 @@ export default function App({ onLogout, logoutPending, profile, profiles, onSwit
       return { ok: false };
     }
     saveImmediately.current = true;
+    const oppositeOdds = oppositeOpeningOdds(parsedOdds);
+    updateSelectedMarket(betType === 'BACK' ? { layOdds: oppositeOdds } : { backOdds: oppositeOdds });
     const maxProfitCents = Math.round(maxPositionProfit(betType, parsedOdds, parsedStake) * 100);
     const targetProfit = maxProfitCents > 0 ? Math.ceil(maxProfitCents * 2 / 5) / 100 : null;
     const openedAt = new Date();
@@ -704,6 +820,29 @@ export default function App({ onLogout, logoutPending, profile, profiles, onSwit
     setClosedBets([]);
   };
 
+  const showActivePositions = () => {
+    activePositionsDialog.current.showModal();
+    setActivePositionsOpen(true);
+  };
+
+  const selectPositionMatch = (bet) => selectMatch(bet.matchId ?? 'legacy-match', bet.marketId ?? 'default', bet);
+  const activePositionProps = {
+    bets: activeBets, matches, marketCatalog, getExitOdds: closeOddsFor,
+    onClose: closePosition, pnlFor, onEdit: editActivePosition, onDelete: deleteActivePosition,
+    onSelectPosition: selectPositionMatch,
+    onSetCashout(id, cashoutOdds) {
+      if (saveConflict.current) return false;
+      saveImmediately.current = true;
+      setActiveBets((bets) => bets.map((bet) => bet.id === id ? { ...bet, cashoutOdds } : bet));
+      return true;
+    },
+    onSetTarget(id, targetProfit) {
+      if (saveConflict.current) return;
+      saveImmediately.current = true;
+      setActiveBets((bets) => bets.map((bet) => bet.id === id ? { ...bet, targetProfit } : bet));
+    },
+  };
+
   if (!loaded) return <div className="min-h-screen grid place-items-center text-sm text-slate-400">Chargement du simulateur et de la base de données…</div>;
 
   return <div className="pb-12">
@@ -723,11 +862,7 @@ export default function App({ onLogout, logoutPending, profile, profiles, onSwit
     )}
     <Header onLogout={onLogout} logoutPending={logoutPending} bankroll={availableBankroll} isRunning={isRunning} secondsLeft={secondsLeft} onOpenBackOffice={() => setBackOfficeTab('matches')}
       onOpenHistory={() => setHistoryOpen(true)}
-      onShowActivePositions={() => {
-        const section = document.getElementById('active-positions');
-        section?.focus({ preventScroll: true });
-        section?.scrollIntoView({ block: 'start' });
-      }}
+      onShowActivePositions={showActivePositions}
       onShowTodayMatches={() => {
         const section = document.getElementById('today-matches');
         section?.focus({ preventScroll: true });
@@ -746,19 +881,13 @@ export default function App({ onLogout, logoutPending, profile, profiles, onSwit
             settings?.scrollIntoView({ block: 'start' });
           }
         }} />
-        <div id="active-positions" tabIndex={-1} className="order-3 flex scroll-mt-32 flex-col gap-6 lg:min-h-0">
-          <ActiveBets filteredMatch={matches.find((match) => match.id === positionsMatchId)}
+        <div className="order-3 flex flex-col gap-6 lg:min-h-0">
+          <ActiveBets {...activePositionProps}
+            filteredMatch={matches.find((match) => match.id === positionsMatchId)}
             onClearMatchFilter={() => setPositionsMatchId(null)}
-            onSetCashout={(id, cashoutOdds) => {
-            if (saveConflict.current) return false;
-            saveImmediately.current = true;
-            setActiveBets((bets) => bets.map((bet) => bet.id === id ? { ...bet, cashoutOdds } : bet));
-            return true;
-          }} onSetTarget={(id, targetProfit) => {
-            if (saveConflict.current) return;
-            saveImmediately.current = true;
-            setActiveBets((bets) => bets.map((bet) => bet.id === id ? { ...bet, targetProfit } : bet));
-          }} bets={activeBets} matches={matches} marketCatalog={marketCatalog} onSelectPosition={(bet) => selectMatch(bet.matchId ?? 'legacy-match', bet.marketId ?? 'default', bet)} getExitOdds={closeOddsFor} onClose={closePosition} onCloseAll={(positions) => positions.forEach((bet) => closePosition(bet))} pnlFor={pnlFor} onEdit={editActivePosition} onDelete={deleteActivePosition} />
+            onOpenAll={showActivePositions}
+            promptForTarget={!activePositionsOpen}
+            onCloseAll={(positions) => positions.forEach((bet) => closePosition(bet))} />
           <button type="button" onClick={() => setHistoryOpen(true)} className="w-full shrink-0 flex items-center justify-between rounded-2xl border border-slate-800 bg-slate-900 px-5 py-4 text-left text-sm font-semibold text-slate-200 shadow-xl transition hover:border-emerald-500/40 hover:bg-slate-800/80">
             <span className="flex items-center gap-2"><History className="h-5 w-5 text-emerald-400" />Consulter l’historique</span>
             <span className="rounded-full bg-slate-800 px-2.5 py-1 text-xs text-slate-400">{closedBets.length}</span>
@@ -772,13 +901,43 @@ export default function App({ onLogout, logoutPending, profile, profiles, onSwit
           {matchConfiguration === 'open' ? 'Replier le panneau du match' : 'Afficher le panneau du match'}
         </button>}
         <MatchCard configurationOpen={matchConfiguration === 'open'} participants={participants} onAddParticipant={addParticipant} onManageParticipants={() => setBackOfficeTab('teams')} marketCatalog={availableMarketCatalog} backOdds={backOdds} layOdds={layOdds} setBackOdds={setBackOdds} setLayOdds={setLayOdds} market={market} setMarket={setMarket} markets={availableMarkets} selectedMarketId={selectedMarketId} onSelectMarket={setSelectedMarketId} onAddMarket={addMarkets} secondsLeft={secondsLeft} isRunning={isRunning} elapsedMinutes={elapsedMinutes} lastIncrease={lastIncrease} teams={teams} matches={matches} currentMatch={currentMatch} selectedMatchId={selectedMatchId} onSelectMatch={selectMatch} onCreateMatch={createMatch} onChooseDailyMatches={chooseDailyMatches} onSaveMatch={saveCurrentMatch} onToggle={() => setIsRunning((running) => !running)} onFastForward={fastForward} onReset={resetMatch} activeBackCount={activeBets.filter((bet) => bet.type === 'BACK' && (bet.marketId ?? 'default') === selectedMarketId && (bet.matchId ?? 'legacy-match') === selectedMatchId).length} onCashoutAt={cashoutAtMarketQuote}>
-          <BetForm betType={betType} setBetType={setBetType} entryOdds={entryOdds} cashoutOdds={betType === 'BACK' ? layOdds : backOdds} stake={stake} setStake={setStake} error={betError} notice={betNotice} matchName={`${teams[0]} vs ${teams[1]}`} marketName={market} onPlace={placeBet} />
+          <BetForm betType={betType} setBetType={setBetType} entryOdds={entryOdds} stake={stake} setStake={setStake} error={betError} notice={betNotice} matchName={`${teams[0]} vs ${teams[1]}`} marketName={market} onPlace={placeBet} />
         </MatchCard>
         <CombinedBets matches={matches} catalog={marketCatalog} tickets={combinedBets} onSave={saveCombinedBet} onSettle={settleCombinedBet} />
         <FootballSimulations ready={loaded} averages={simulationAverages} active={activeBets} onScores={applyFootballScores} />
-        <AutomaticBets markets={footballMarketOptions(marketCatalog, matches)} matches={matches} defaultOdds={entryOdds} defaultStake={stake} onCreate={createAutomaticBets} />
+        <AutomaticBets markets={footballMarketOptions(marketCatalog, matches)} matches={matches} defaultOdds={entryOdds} defaultStake={stake} onCreate={createAutomaticBets}
+          localKickoffs={localKickoffs} watching={localKickoffs && profile.id === 'main' && kickoffConnected} plans={kickoffPlans}
+          onSchedule={(body) => changeKickoffPlans('POST', body)}
+          onCancel={(id) => changeKickoffPlans('DELETE', { id })} />
       </div>
     </div></main>
+    <dialog
+      ref={activePositionsDialog}
+      onClose={(event) => {
+        if (event.target === event.currentTarget) setActivePositionsOpen(false);
+      }}
+      aria-labelledby="active-positions-dialog-title"
+      className="fixed inset-0 m-0 h-[100dvh] max-h-none w-full max-w-none overflow-y-auto overscroll-contain border-0 bg-slate-950 p-0 text-slate-100"
+    >
+      <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-slate-800 bg-slate-950 px-4 py-3 sm:px-6">
+        <h2 id="active-positions-dialog-title" className="text-lg font-semibold">Toutes les positions actives</h2>
+        <form method="dialog">
+          <button type="submit" className="rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-200 hover:bg-slate-800">
+            Fermer
+          </button>
+        </form>
+      </header>
+      {activePositionsOpen && <ActiveBets {...activePositionProps} inDialog
+        onSelectPosition={(bet) => {
+          selectPositionMatch(bet);
+          activePositionsDialog.current.close();
+          requestAnimationFrame(() => {
+            const section = document.getElementById('selected-match-settings');
+            section?.focus({ preventScroll: true });
+            section?.scrollIntoView({ block: 'start' });
+          });
+        }} />}
+    </dialog>
     {historyOpen && <div className="fixed inset-0 z-50 bg-slate-950">
       <div role="dialog" aria-modal="true" aria-labelledby="history-modal-title" className="h-full w-full overflow-y-auto bg-slate-950 p-4 sm:p-8">
         <div className="sticky top-0 z-10 mb-4 flex items-center justify-between border-b border-slate-800 bg-slate-950/95 pb-3 backdrop-blur"><h2 id="history-modal-title" className="text-lg font-semibold text-slate-100">Historique des positions</h2><button type="button" onClick={() => setHistoryOpen(false)} aria-label="Fermer l’historique" className="rounded-lg p-2 text-slate-400 transition hover:bg-slate-800 hover:text-white"><X className="h-5 w-5" /></button></div>

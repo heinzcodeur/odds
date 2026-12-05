@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Layers, Pencil } from 'lucide-react';
+import { CheckCircle2, Layers, Maximize2, Pencil } from 'lucide-react';
 import { calculatePnL, formatMatchDate, getPositionAmounts, maxPositionProfit, TOTAL_WIN_EXIT_ODDS } from '../utils/betting.js';
 import { teamsForBet, teamsForBets } from '../utils/betTeams.js';
 import SportFilter from './SportFilter.jsx';
@@ -15,7 +15,7 @@ function positionMarketName(bet) {
   return bet.marketName ?? 'Over 1.5 goals';
 }
 
-export default function ActiveBets({ bets, matches = [], marketCatalog, getExitOdds, onClose, onCloseAll, onSelectPosition, pnlFor, onEdit, onDelete, onSetTarget, onSetCashout, filteredMatch, onClearMatchFilter }) {
+export default function ActiveBets({ bets, matches = [], marketCatalog, getExitOdds, onClose, onCloseAll, onSelectPosition, pnlFor, onEdit, onDelete, onSetTarget, onSetCashout, filteredMatch, onClearMatchFilter, onOpenAll, inDialog = false, promptForTarget = true }) {
   const [sportFilter, setSportFilter] = useState('all');
   const [teamFilter, setTeamFilter] = useState('all');
   const [marketFilter, setMarketFilter] = useState('');
@@ -25,7 +25,7 @@ export default function ActiveBets({ bets, matches = [], marketCatalog, getExitO
   const [editingBet, setEditingBet] = useState(null);
   const [closeError, setCloseError] = useState(false);
   const [pendingClose, setPendingClose] = useState(null);
-  const reachedTarget = bets.find((bet) => bet.targetProfit > 0 && Number(pnlFor(bet).toFixed(2)) >= bet.targetProfit);
+  const reachedTarget = promptForTarget && bets.find((bet) => bet.targetProfit > 0 && Number(pnlFor(bet).toFixed(2)) >= bet.targetProfit);
   const targetPrompt = !pendingClose && editingBet === null && reachedTarget;
   const closure = pendingClose ?? (targetPrompt ? { id: reachedTarget.id, exitOdds: getExitOdds(reachedTarget) } : null);
   const pendingBet = closure ? bets.find((bet) => bet.id === closure.id) : null;
@@ -126,20 +126,33 @@ export default function ActiveBets({ bets, matches = [], marketCatalog, getExitO
         </details>
       </div></article>;
   };
-  return <section className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl lg:flex lg:min-h-0 lg:flex-col"><div className="flex shrink-0 flex-wrap items-center justify-between gap-2 mb-4"><h3 className="text-base font-semibold text-slate-200 flex items-center gap-2"><Layers className="w-5 h-5 text-indigo-400" />Positions Actives ({visibleBets.length})</h3><div className="flex flex-wrap items-center gap-2">{!filteredMatch && <SportFilter value={sportFilter} onChange={setSportFilter} />}{!filteredMatch && teams.length > 0 && <select aria-label="Filtrer les positions actives par équipe" value={teamFilter} onChange={(event) => setTeamFilter(event.target.value)} className="max-w-44 rounded-md border border-slate-800 bg-slate-950 px-2 py-1.5 text-[10px] text-slate-300"><option value="all">Toutes les équipes</option>{teams.map((team) => <option key={team} value={team}>{team}</option>)}</select>}{markets.length > 0 && (
+  return <section className={inDialog ? 'p-4 sm:p-6' : 'rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-xl lg:flex lg:min-h-0 lg:flex-col'}>
+    <div className="mb-4 flex shrink-0 flex-wrap items-center justify-between gap-2">
+      {inDialog ? (
+        <p role="status" className="text-sm text-slate-300">{visibleBets.length} {visibleBets.length === 1 ? 'position' : 'positions'}</p>
+      ) : (
+        <h3 className="flex items-center gap-2 text-base font-semibold text-slate-200"><Layers className="h-5 w-5 text-indigo-400" />Positions actives ({visibleBets.length})</h3>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        {onOpenAll && (
+          <button type="button" aria-haspopup="dialog" onClick={onOpenAll}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/10 px-2.5 py-1.5 text-xs font-medium text-indigo-200 hover:bg-indigo-500/20">
+            <Maximize2 aria-hidden="true" className="h-3.5 w-3.5" /> Voir en grand
+          </button>
+        )}{!filteredMatch && <SportFilter value={sportFilter} onChange={setSportFilter} />}{!filteredMatch && teams.length > 0 && <select aria-label="Filtrer les positions actives par équipe" value={teamFilter} onChange={(event) => setTeamFilter(event.target.value)} className="max-w-44 rounded-md border border-slate-800 bg-slate-950 px-2 py-1.5 text-[10px] text-slate-300"><option value="all">Toutes les équipes</option>{teams.map((team) => <option key={team} value={team}>{team}</option>)}</select>}{markets.length > 0 && (
       <select aria-label="Filtrer les positions actives par marché" value={selectedMarket} onChange={(event) => setMarketFilter(event.target.value)} className="max-w-48 rounded-md border border-slate-800 bg-slate-950 px-2 py-1.5 text-[10px] text-slate-300">
         <option value="">Tous les marchés</option>
         {markets.map((market) => <option key={market} value={market}>{market}</option>)}
       </select>
-    )}{matchBets.length > 1 && <button onClick={() => onCloseAll(matchBets)} className="text-xs font-medium px-2.5 py-1 rounded bg-amber-500/10 text-amber-400 border border-amber-500/20 hover:bg-amber-500/20 transition">{filteredMatch ? 'Couper les positions du match' : 'Tout Couper'}</button>}</div></div>
+    )}{onCloseAll && matchBets.length > 1 && <button type="button" onClick={() => onCloseAll(matchBets)} className="text-xs font-medium px-2.5 py-1 rounded bg-amber-500/10 text-amber-400 border border-amber-500/20 hover:bg-amber-500/20 transition">{filteredMatch ? 'Couper les positions du match' : 'Tout Couper'}</button>}</div></div>
     {filteredMatch && <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm text-slate-300">
       <span>{filteredMatch.homeTeam} – {filteredMatch.awayTeam}</span>
       <button type="button" onClick={onClearMatchFilter} className="text-xs text-indigo-300 hover:underline">Afficher toutes les positions</button>
     </div>}
     {filteredMatch && matchBets.length === 0 && <p className="py-4 text-center text-xs text-slate-400">Aucune position active pour ce match.</p>}
-    {!filteredMatch && bets.length === 0 && <div className="text-center py-8 border border-dashed border-slate-800 rounded-xl text-slate-500 text-xs">Aucune position active.<br />Ouvrez un pari à gauche pour suivre le Cashout en direct.</div>}
+    {!filteredMatch && bets.length === 0 && <div className="text-center py-8 border border-dashed border-slate-800 rounded-xl text-slate-500 text-xs">Aucune position active.{!inDialog && <><br />Ouvrez un pari à gauche pour suivre le Cashout en direct.</>}</div>}
     {visibleBets.length === 0 && matchBets.length > 0 && <div className="text-center py-6 border border-dashed border-slate-800 rounded-xl text-slate-500 text-xs">Aucune position ne correspond aux filtres.</div>}
-    <div className="space-y-3 lg:min-h-0 lg:overflow-y-auto">
+    <div className={inDialog ? 'space-y-3' : 'space-y-3 lg:min-h-0 lg:overflow-y-auto'}>
       {visibleBets.map((bet) => renderPosition(bet))}
     </div>
     {selectedPosition && (

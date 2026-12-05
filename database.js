@@ -1,7 +1,8 @@
 import { footballScores } from './jour2foot/football-scores.js';
 import { validateCombinedTickets } from './src/utils/combinedBets.js';
 import { fetchAndSaveToday, localDateKey } from './jour2foot/footapi-daily.js';
-import { handleProfiles } from './profiles.js';
+import { handleProfiles, profileRevision } from './profiles.js';
+import { kickoffTransitions, kickoffWindow, openScheduledKickoffs, parseKickoffState, prepareKickoffs, watchListedMatches } from './kickoff.js';
 import { authorize } from './auth.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -59,7 +60,8 @@ async function getState(connection) {
 
   const [matches] = await connection.query(`SELECT m.id, m.sport, m.home_team_id AS homeTeamId,
     m.away_team_id AS awayTeamId, h.name AS homeTeam, a.name AS awayTeam,
-    COALESCE(m.match_date, '') AS matchDate, COALESCE(TIME_FORMAT(m.match_time, '%H:%i'), '') AS matchTime
+    COALESCE(m.match_date, '') AS matchDate,
+    COALESCE(TIME_FORMAT(m.match_time, IF(SECOND(m.match_time)=0, '%H:%i', '%H:%i:%s')), '') AS matchTime
     FROM matches m JOIN teams h ON h.id=m.home_team_id JOIN teams a ON a.id=m.away_team_id
     ORDER BY m.match_date DESC, m.created_at DESC, m.id`);
   const matchesById = new Map(matches.map((match) => {
@@ -92,6 +94,7 @@ async function getState(connection) {
       matchDate: bet.match_date_snapshot || bet.match_date || '',
       matchTime: bet.match_time_snapshot || bet.match_time || '',
       comment: bet.comment ?? '',
+      ...(bet.id.startsWith('kickoff-') && { openedAt: bet.opened_at_label }),
     };
     if (bet.closed_at_label === null) activeBets.push({ ...position, cashoutOdds: bet.exit_odds });
     else closedBets.push({ ...position, closedAt: bet.closed_at_label, exitOdds: bet.exit_odds, finalPnL: bet.final_pnl });
@@ -459,7 +462,137 @@ function sendJson(response, status, value) {
   response.end(JSON.stringify(value));
 }
 
-export function createApiMiddleware() {
+function kickoffProfileState(shared, personal, profileId) {
+  return profileId === 'main' ? shared : {
+    ...shared, bankroll: personal.bankroll, activeBets: personal.activeBets,
+    closedBets: personal.closedBets, combinedBets: personal.combinedBets ?? [],
+  };
+}
+
+function kickoffRevision(state, profileId) {
+  return profileId === 'main' ? stateRevision(state) : profileRevision(state);
+}
+
+async function kickoffProfile(connection, profileId) {
+  const [[row]] = await connection.execute('SELECT state_json FROM profiles WHERE id=?', [profileId]);
+  if (!row) throw new Error('Profil introuvable.');
+  return parseKickoffState(row.state_json);
+}
+
+async function updateKickoffPlans(connection, profileId, plans) {
+  await connection.execute(
+    "UPDATE profiles SET state_json=JSON_SET(COALESCE(state_json,JSON_OBJECT()), '$.kickoffs', CAST(? AS JSON)) WHERE id=?",
+    [JSON.stringify(plans), profileId],
+  );
+}
+
+async function recordKickoffTransition(connection, personal, profileId, before, after, details) {
+  const from = kickoffRevision(before, profileId);
+  const to = kickoffRevision(after, profileId);
+  if (from === to) return;
+  await connection.execute(
+    "UPDATE profiles SET state_json=JSON_SET(COALESCE(state_json,JSON_OBJECT()), '$.kickoffTransitions', CAST(? AS JSON)) WHERE id=?",
+    [JSON.stringify([...(personal.kickoffTransitions ?? []).slice(-29), { from, to, ...details }]), profileId],
+  );
+}
+
+export async function processLocalKickoffs(now = new Date()) {
+  const { day, start, end } = kickoffWindow(now);
+  const sqlTime = (time) => time.replace('T', ' ');
+  const [[profiles], [listed]] = await Promise.all([
+    pool.execute(`SELECT DISTINCT profile.id FROM profiles profile
+      JOIN JSON_TABLE(COALESCE(profile.state_json, JSON_OBJECT()), '$.kickoffs[*]'
+        COLUMNS (match_id VARCHAR(80) PATH '$.matchId')) AS plan
+      LEFT JOIN matches m ON m.id=plan.match_id
+      WHERE m.match_date IS NULL OR m.match_time IS NULL OR TIMESTAMP(m.match_date, m.match_time) <= ?`, [sqlTime(end)]),
+    pool.execute(`SELECT m.id FROM matches m
+      JOIN profiles p ON p.id='main'
+      WHERE m.match_date=? AND (m.sport='football' OR m.sport IS NULL)
+        AND m.match_time BETWEEN ? AND ?
+        AND NOT (COALESCE(JSON_UNQUOTE(JSON_EXTRACT(p.state_json, '$.kickoffWatch.day')), '')=?
+          AND JSON_CONTAINS(COALESCE(JSON_EXTRACT(p.state_json, '$.kickoffWatch.matches'), JSON_ARRAY()), JSON_QUOTE(m.id)))`,
+    [day, start.slice(0, 10) === day ? start.slice(11) : '00:00:00', end.slice(11), day]),
+  ]);
+  const profileIds = new Set(profiles.map(({ id }) => id));
+  if (listed.length) profileIds.add('main');
+  for (const id of profileIds) {
+    await transaction(true, async (connection) => {
+      const personal = await kickoffProfile(connection, id);
+      const existing = personal.kickoffs ?? [];
+      const shared = await getState(connection);
+      const state = kickoffProfileState(shared, personal, id);
+      const automatic = id === 'main' && listed.length
+        ? watchListedMatches(state, existing, listed.map(({ id }) => id), personal.kickoffWatch, now)
+        : null;
+      const { positions, pending, changes } = openScheduledKickoffs(state, [...existing, ...(automatic?.plans ?? [])], now);
+      if (existing.length) await updateKickoffPlans(connection, id, pending);
+      if (automatic) {
+        await connection.execute(
+          "UPDATE profiles SET state_json=JSON_SET(COALESCE(state_json,JSON_OBJECT()), '$.kickoffWatch', CAST(? AS JSON)) WHERE id=?",
+          [JSON.stringify(automatic.watch), id],
+        );
+      }
+      if (!positions.length) return;
+
+      const openings = [...positions, ...state.activeBets];
+      const byId = new Map(changes.map((match) => [match.id, match]));
+      if (id === 'main' || byId.size) {
+        const matches = state.matches.map((match) => byId.get(match.id) ?? match);
+        const markets = byId.get(shared.selectedMatchId)?.markets ?? shared.markets;
+        await saveState(connection, { ...shared, matches, markets, activeBets: id === 'main' ? openings : shared.activeBets });
+      }
+      if (id !== 'main') {
+        await connection.execute(
+          "UPDATE profiles SET state_json=JSON_SET(state_json, '$.activeBets', CAST(? AS JSON)) WHERE id=?",
+          [JSON.stringify(openings), id],
+        );
+      }
+
+      const nextShared = await getState(connection);
+      const next = kickoffProfileState(nextShared, { ...personal, activeBets: openings }, id);
+      const ids = new Set(positions.map((position) => position.id));
+      const marketIds = new Set(positions.map((position) => position.marketId));
+      const matchChanges = next.matches.filter((match) => byId.has(match.id));
+      const catalog = next.marketCatalog.filter((market) => marketIds.has(market.id));
+      await recordKickoffTransition(connection, personal, id, state, next, {
+        positions: next.activeBets.filter((position) => ids.has(position.id)),
+        matches: matchChanges, catalog,
+      });
+
+      if (matchChanges.length) {
+        const [others] = await connection.execute('SELECT id, state_json FROM profiles WHERE id<>?', [id]);
+        for (const { id: otherId, state_json: raw } of others) {
+          const other = parseKickoffState(raw);
+          if (otherId !== 'main' && !other.sharedCatalogs) continue;
+          await recordKickoffTransition(connection, other, otherId,
+            kickoffProfileState(shared, other, otherId), kickoffProfileState(nextShared, other, otherId),
+            { positions: [], matches: matchChanges, catalog });
+        }
+      }
+    });
+  }
+}
+
+export function startLocalKickoffs() {
+  let running = false;
+  async function check() {
+    if (running) return;
+    running = true;
+    try {
+      await processLocalKickoffs();
+    } catch (error) {
+      console.error('Paris au coup d’envoi :', error.message);
+    } finally {
+      running = false;
+    }
+  }
+  const timer = setInterval(check, 1000);
+  timer.unref();
+  void check();
+  return () => clearInterval(timer);
+}
+
+export function createApiMiddleware({ localKickoffs = false } = {}) {
   return async (request, response, next) => {
     const pathname = (request.url ?? '/').split('?', 1)[0];
     if (!pathname.startsWith('/api/')) return next?.();
@@ -505,6 +638,36 @@ export function createApiMiddleware() {
         const allowed = new Set(competitions.map(footballCompetitionKey));
         const fixtures = schedule.fixtures.filter(({ competition }) => allowed.has(footballCompetitionKey(competition)));
         return sendJson(response, 200, { ...schedule, fixtures });
+      }
+      if (pathname === '/api/kickoff' && localKickoffs) {
+        const id = String(request.headers['x-odds-profile'] ?? 'main');
+        if (request.method === 'GET') {
+          const base = new URL(request.url, 'http://localhost').searchParams.get('revision');
+          const payload = await transaction(false, async (connection) => {
+            const personal = await kickoffProfile(connection, id);
+            const transitions = personal.kickoffTransitions ?? [];
+            if (base && transitions.some(({ from }) => from === base)) {
+              const state = kickoffProfileState(await getState(connection), personal, id);
+              const revision = kickoffRevision(state, id);
+              const sync = kickoffTransitions(transitions, base, revision);
+              if (sync.length) return { plans: personal.kickoffs ?? [], revision, sync };
+            }
+            return { plans: personal.kickoffs ?? [] };
+          });
+          return sendJson(response, 200, payload);
+        }
+        if (!['POST', 'DELETE'].includes(request.method)) return sendJson(response, 405, { error: 'Méthode interdite.' });
+        const body = await readBody(request);
+        const result = await transaction(true, async (connection) => {
+          const { kickoffs: pending = [] } = await kickoffProfile(connection, id);
+          const additions = request.method === 'POST'
+            ? prepareKickoffs(await getState(connection), pending, body) : [];
+          const plans = request.method === 'POST'
+            ? [...pending, ...additions] : pending.filter((plan) => plan.id !== body.id);
+          await updateKickoffPlans(connection, id, plans);
+          return { plans, created: additions.length };
+        });
+        return sendJson(response, request.method === 'POST' ? 201 : 200, result);
       }
       if (await handleProfiles(request, response, pathname, pool, { getState, saveState })) return;
       if (request.method === 'GET' && pathname === '/api/state') {

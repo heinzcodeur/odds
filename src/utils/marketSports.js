@@ -1,3 +1,5 @@
+export const standardKickoffMarketIds = ['over-0-5', 'over-1-5', 'over-2-5'];
+
 const footballMarkets = [
   { id: 'under-0-5', name: 'Under 0.5 goals' },
   { id: 'over-0-5', name: 'Over 0.5 goals' },

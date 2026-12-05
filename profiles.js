@@ -14,7 +14,7 @@ function canonical(value) {
   return value;
 }
 
-function revision(state) {
+export function profileRevision(state) {
   const { elapsedMinutes, secondsLeft, teamCatalog, ...shared } = state;
   return createHash('sha256').update(JSON.stringify(canonical(shared))).digest('hex');
 }
@@ -74,18 +74,22 @@ export async function handleProfiles(request, response, pathname, pool, { getSta
         await saveState(connection, { ...shared, matches: [...matches.values()], teamCatalogAdditions: additions, marketCatalogChanges: changes });
         shared = await getState(connection);
       }
-      personal = { bankroll: personal.bankroll, activeBets: personal.activeBets, closedBets: personal.closedBets, combinedBets: personal.combinedBets ?? [], sharedCatalogs: true };
+      personal = {
+        bankroll: personal.bankroll, activeBets: personal.activeBets, closedBets: personal.closedBets,
+        combinedBets: personal.combinedBets ?? [], kickoffs: personal.kickoffs,
+        kickoffTransitions: personal.kickoffTransitions, sharedCatalogs: true,
+      };
       await connection.execute('UPDATE profiles SET state_json=? WHERE id=?', [JSON.stringify(personal), profileId]);
     }
     const current = { ...shared, bankroll: personal.bankroll, activeBets: personal.activeBets, closedBets: personal.closedBets, combinedBets: personal.combinedBets ?? [] };
     if (pathname === '/api/state' && request.method === 'GET') {
       await connection.commit();
-      return send(200, { ...current, revision: revision(current) });
+      return send(200, { ...current, revision: profileRevision(current) });
     }
     let next;
     let result;
     if (pathname === '/api/state' && request.method === 'PUT') {
-      if (body.revision !== revision(current)) return send(409, { error: 'Les données du profil ont changé. Rechargez la page.' });
+      if (body.revision !== profileRevision(current)) return send(409, { error: 'Les données du profil ont changé. Rechargez la page.' });
       if (!Number.isFinite(body.bankroll) || !Array.isArray(body.matches)
         || !Array.isArray(body.activeBets) || !Array.isArray(body.closedBets)) throw new Error('État invalide.');
       const matchIds = new Set(body.matches.map((match) => match.id));
@@ -94,7 +98,7 @@ export async function handleProfiles(request, response, pathname, pool, { getSta
           || !Number.isFinite(position.entryOdds) || position.entryOdds < 1.01
           || !Number.isFinite(position.stake) || position.stake <= 0) throw new Error('Position invalide.');
       }
-      next = { bankroll: body.bankroll, activeBets: body.activeBets, closedBets: body.closedBets, combinedBets: validateCombinedTickets(body.combinedBets ?? personal.combinedBets ?? []), sharedCatalogs: true };
+      next = { ...personal, bankroll: body.bankroll, activeBets: body.activeBets, closedBets: body.closedBets, combinedBets: validateCombinedTickets(body.combinedBets ?? personal.combinedBets ?? []), sharedCatalogs: true };
       for (const position of next.closedBets) {
         const previous = current.closedBets.find(({ id }) => id === position.id);
         const sameSettlement = previous && ['type', 'entryOdds', 'stake', 'exitOdds'].every((key) => previous[key] === position[key]);
@@ -104,7 +108,7 @@ export async function handleProfiles(request, response, pathname, pool, { getSta
       // Publish only common data through the existing relational persistence path.
       await saveState(connection, { ...body, bankroll: shared.bankroll, activeBets: shared.activeBets, closedBets: shared.closedBets, combinedBets: shared.combinedBets }, profileId);
       shared = await getState(connection);
-      result = { saved: true, revision: revision({ ...shared, bankroll: next.bankroll, activeBets: next.activeBets, closedBets: next.closedBets, combinedBets: next.combinedBets }) };
+      result = { saved: true, revision: profileRevision({ ...shared, bankroll: next.bankroll, activeBets: next.activeBets, closedBets: next.closedBets, combinedBets: next.combinedBets }) };
     } else if (pathname === '/api/positions/closed' && request.method === 'DELETE') {
       next = { ...personal, closedBets: [] };
       result = { cleared: true };

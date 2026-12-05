@@ -7,6 +7,11 @@ export function formatExitOdds(exitOdds) {
   return exitOdds.toFixed(2);
 }
 
+export function oppositeOpeningOdds(entryOdds) {
+  const quotedOdds = Number(entryOdds.toFixed(2));
+  return Math.max(1.01, Number((quotedOdds - 0.01).toFixed(2)));
+}
+
 export function calculatePnL(type, entryOdds, currentOdds, amount) {
   // A closed position with no exit quote was settled at a total loss.
   if (currentOdds === null) {

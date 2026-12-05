@@ -1,15 +1,17 @@
 import React from 'react';
 import { ArrowDownRight, ArrowUpRight, Check, PlusCircle, Ticket, X } from 'lucide-react';
-import { calculatePnL, getPositionAmounts, maxPositionProfit } from '../utils/betting.js';
+import { calculatePnL, getPositionAmounts, maxPositionProfit, oppositeOpeningOdds } from '../utils/betting.js';
 
-export default function BetForm({ betType, setBetType, entryOdds, cashoutOdds, stake, setStake, error, notice, matchName, marketName, onPlace }) {
+export default function BetForm({ betType, setBetType, entryOdds, stake, setStake, error, notice, matchName, marketName, onPlace }) {
   const [liabilityDraft, setLiabilityDraft] = React.useState(null);
   const [tag, setTag] = React.useState('prod');
   const [reviewOpen, setReviewOpen] = React.useState(false);
   const [success, setSuccess] = React.useState(null);
   const numericOdds = Number(entryOdds);
   const numericStake = Number(stake);
-  const pnl = calculatePnL(betType, numericOdds, cashoutOdds, numericStake);
+  const oppositeOdds = oppositeOpeningOdds(numericOdds);
+  const oppositeSide = betType === 'BACK' ? 'Lay' : 'Back';
+  const pnl = calculatePnL(betType, numericOdds, oppositeOdds, numericStake);
   const amounts = getPositionAmounts(betType, numericOdds, numericStake);
   const liability = betType === 'LAY' ? amounts.liability : numericStake;
   const updateLiability = (event) => {
@@ -73,8 +75,9 @@ export default function BetForm({ betType, setBetType, entryOdds, cashoutOdds, s
     <div className="bg-slate-950/60 border border-slate-800/80 rounded-xl p-4 mb-5 space-y-2">
       <div className="flex justify-between gap-3 text-xs text-slate-400"><span>Mise de marché :</span><span className="text-right font-mono text-slate-200 font-semibold">{amounts.matchedStake.toFixed(2)} €</span></div>
       <div className="flex justify-between gap-3 text-xs text-slate-400"><span>{outcomeLabel} :</span><span className={`text-right font-mono font-semibold ${betType === 'LAY' ? 'text-rose-300' : 'text-emerald-300'}`}>{outcomeAmount.toFixed(2)} €</span></div>
+      <div className="flex justify-between gap-3 text-xs text-slate-400"><span>Cote {oppositeSide} à l’ouverture</span><span className="text-right font-mono text-slate-200">{oppositeOdds.toFixed(2)}</span></div>
       <div className="flex justify-between gap-3 text-xs text-slate-400"><span>Formule de cashout :</span><span className="text-right font-mono text-amber-400 font-semibold">{betType === 'LAY' ? 'stake Lay × (cote de sortie − cote d’entrée)' : 'mise Back × (cote d’entrée − cote de sortie)'}</span></div>
-      <div className="pt-2 border-t border-slate-800 flex justify-between items-center"><span className="text-xs font-medium text-slate-300">Résultat de cashout estimé, avec plafond :</span><span className={`text-base font-bold font-mono ${pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>{pnl >= 0 ? '+' : ''}{pnl.toFixed(2)} €</span></div>
+      <div className="pt-2 border-t border-slate-800 flex justify-between items-center"><span className="text-xs font-medium text-slate-300">Cashout estimé à l’ouverture</span><span className={`text-base font-bold font-mono ${pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>{pnl >= 0 ? '+' : ''}{pnl.toFixed(2)} €</span></div>
     </div>
     {error && <p role="alert" className="mb-3 text-center text-xs font-medium text-rose-400">{error}</p>}
     {notice && <p role="status" className="mb-3 text-center text-xs font-medium text-emerald-400">{notice}</p>}
