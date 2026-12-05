@@ -95,6 +95,17 @@ export default function BackOffice({ profile, profiles, onCreateProfile, onSwitc
   const positionsMatch = matches.find(({ id }) => id === positionsMatchId);
   const [editingMatchId, setEditingMatchId] = useState(null);
   const [matchDraft, setMatchDraft] = useState(null);
+  const positionCounts = new Map();
+  for (const bet of [...activeBets, ...closedBets]) {
+    const matchId = bet.matchId ?? 'legacy-match';
+    positionCounts.set(matchId, (positionCounts.get(matchId) ?? 0) + 1);
+  }
+  const sortedMatches = [...matches].sort((a, b) =>
+    (b.matchDate ?? '').localeCompare(a.matchDate ?? '')
+      || (b.matchTime ?? '').localeCompare(a.matchTime ?? ''));
+  const matchRows = sortedMatches.map((match) => ({ match, positionCount: positionCounts.get(match.id) ?? 0 }));
+  if (editingMatchId === 'new') matchRows.unshift({ match: matchDraft, positionCount: 0 });
+
   const [marketDraft, setMarketDraft] = useState(null);
   const [marketFilter, setMarketFilter] = useState('all');
   const marketCategories = { ...MATCH_SPORTS, '': 'À classer' };
@@ -264,7 +275,7 @@ export default function BackOffice({ profile, profiles, onCreateProfile, onSwitc
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800">
-                    {(editingMatchId === 'new' ? [matchDraft, ...matches] : matches).map(match => (
+                    {matchRows.map(({ match, positionCount }) => (
                       <tr key={match.id} className="hover:bg-slate-800/30 transition-colors">
                         <td className="px-4 py-4">
                           {editingMatchId === match.id ? (
@@ -284,6 +295,9 @@ export default function BackOffice({ profile, profiles, onCreateProfile, onSwitc
                               onClick={() => setPositionsMatchId(match.id)}
                               className="min-h-8 text-left font-semibold text-indigo-200 underline decoration-indigo-400/40 underline-offset-4 hover:text-white hover:decoration-indigo-300">
                               {match.homeTeam} <span className="mx-1 text-slate-400">vs</span> {match.awayTeam}
+                              {positionCount > 0 && <span className="ml-1.5 inline-block whitespace-nowrap text-xs font-medium text-slate-400">
+                                ({positionCount} {positionCount === 1 ? 'position' : 'positions'})
+                              </span>}
                             </button>
                           )}
                         </td>
