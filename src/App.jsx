@@ -482,18 +482,17 @@ export default function App({ onLogout, logoutPending, profile, profiles, onSwit
   const simulationAverages = useMemo(() => Object.fromEntries(footballStrategies.map((strategy) => [
     strategy.key, footballSimulationAverages(closedBets, matches, strategy),
   ])), [closedBets, matches]);
-  const applyFootballScores = (scores, enabled, today) => {
+  const applyFootballScores = (scores, terms, today) => {
     if (saveConflict.current) return;
     const { open, settle } = footballSimulationChanges({
-      scores, matches, active: activeBets, closed: closedBets, averages: simulationAverages,
-      enabled, today, now: Date.now(),
+      scores, matches, active: activeBets, closed: closedBets, terms, today, now: Date.now(),
     });
     for (const { position, won } of settle) closePosition(position, won ? TOTAL_WIN_EXIT_ODDS : null);
 
     const marketsByMatch = new Map();
     const positions = [];
-    for (const { id, match, strategy } of open) {
-      const { marketId, marketName, type, key } = strategy;
+    for (const { id, match, strategy, entryOdds, stake } of open) {
+      const { marketId, marketName, type } = strategy;
       const originalMarkets = match.id === selectedMatchId ? marketsRef.current : match.markets ?? [];
       const matchMarkets = marketsByMatch.get(match.id) ?? originalMarkets;
       if (!matchMarkets.some((market) => market.id === marketId)) {
@@ -503,7 +502,7 @@ export default function App({ onLogout, logoutPending, profile, profiles, onSwit
       const openedAt = new Date();
       positions.push({
         id, type, tag: 'dry-run', targetProfit: null,
-        entryOdds: simulationAverages[key].entryOdds, stake: simulationAverages[key].stake,
+        entryOdds, stake,
         marketId, categoryId: marketId, marketName,
         matchId: match.id, matchName: `${match.homeTeam} vs ${match.awayTeam}`,
         matchDate: match.matchDate, matchTime: match.matchTime, timestamp: timestamp(openedAt), openedAt: openedAt.toISOString(),
@@ -904,7 +903,7 @@ export default function App({ onLogout, logoutPending, profile, profiles, onSwit
           <BetForm betType={betType} setBetType={setBetType} entryOdds={entryOdds} stake={stake} setStake={setStake} error={betError} notice={betNotice} matchName={`${teams[0]} vs ${teams[1]}`} marketName={market} onPlace={placeBet} />
         </MatchCard>
         <CombinedBets matches={matches} catalog={marketCatalog} tickets={combinedBets} onSave={saveCombinedBet} onSettle={settleCombinedBet} />
-        <FootballSimulations ready={loaded} averages={simulationAverages} active={activeBets} onScores={applyFootballScores} />
+        <FootballSimulations profileId={profile.id} ready={loaded} averages={simulationAverages} active={activeBets} onScores={applyFootballScores} />
         <AutomaticBets markets={footballMarketOptions(marketCatalog, matches)} matches={matches} defaultOdds={entryOdds} defaultStake={stake} onCreate={createAutomaticBets}
           localKickoffs={localKickoffs} watching={localKickoffs && profile.id === 'main' && kickoffConnected} plans={kickoffPlans}
           onSchedule={(body) => changeKickoffPlans('POST', body)}
