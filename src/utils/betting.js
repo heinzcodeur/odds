@@ -92,6 +92,11 @@ export function closureDateTime(closedAt) {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
+export function closedAtLabel(bet) {
+  const date = closureDateTime(bet.closedAt);
+  return date ? date.toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'medium' }) : bet.closedAt;
+}
+
 export function positionDurationLabel(bet) {
   const closedAt = closureDateTime(bet.closedAt);
   const openedAt = closureDateTime(bet.openedAt);

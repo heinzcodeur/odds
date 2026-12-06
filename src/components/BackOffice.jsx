@@ -89,7 +89,7 @@ function FootballCompetitionSettings() {
   </section>;
 }
 
-export default function BackOffice({ profile, profiles, onCreateProfile, onSwitchProfile, matches, activeBets, closedBets, pnlFor, onUpdateMatches, marketCatalog, onSaveMarket, initialTab, participants, onAddParticipant, onCreateMatch, getDeletionPlan, onDeleteItem, saveStatus, bankroll, onUpdateBankroll, onClose }) {
+export default function BackOffice({ profile, profiles, onCreateProfile, onSwitchProfile, matches, activeBets, closedBets, getExitOdds, pnlFor, onUpdateMatches, marketCatalog, onSaveMarket, initialTab, participants, onAddParticipant, onCreateMatch, getDeletionPlan, onDeleteItem, saveStatus, bankroll, onUpdateBankroll, onClose }) {
   const [activeTab, setActiveTab] = useState(initialTab);
   const [positionsMatchId, setPositionsMatchId] = useState(null);
   const positionsMatch = matches.find(({ id }) => id === positionsMatchId);
@@ -530,7 +530,7 @@ export default function BackOffice({ profile, profiles, onCreateProfile, onSwitc
         </main>
       </div>
       {positionsMatch && <MatchPositions match={positionsMatch} activeBets={activeBets} closedBets={closedBets}
-        pnlFor={pnlFor} onClose={() => setPositionsMatchId(null)} />}
+        getExitOdds={getExitOdds} pnlFor={pnlFor} onClose={() => setPositionsMatchId(null)} />}
       {pendingDelete && (
         <dialog
           ref={(dialog) => { if (dialog && !dialog.open) dialog.showModal(); }}

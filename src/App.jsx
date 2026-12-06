@@ -954,6 +954,7 @@ export default function App({ onLogout, logoutPending, profile, profiles, onSwit
         matches={matches}
         activeBets={activeBets}
         closedBets={closedBets}
+        getExitOdds={closeOddsFor}
         pnlFor={pnlFor}
         marketCatalog={marketCatalog}
         onSaveMarket={saveCatalogMarket}
