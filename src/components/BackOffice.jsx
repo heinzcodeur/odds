@@ -2,12 +2,11 @@ import { marketCategory, presetMarketSport } from '../utils/marketSports.js';
 import ProfileMenu from './ProfileMenu.jsx';
 import MatchPositions from './MatchPositions.jsx';
 import { participantsForSport } from '../utils/betTeams.js';
-import { MATCH_SPORTS } from '../utils/betting.js';
 import React, { useEffect, useState } from 'react';
 import { X, Trash2, Pencil, Save, Plus, Database, Users, Calendar, Layers, Settings } from 'lucide-react';
-import { defaultMatchSchedule, formatMatchDate } from '../utils/betting.js';
+import { MATCH_SPORTS, defaultMatchSchedule, formatMatchDate } from '../utils/betting.js';
 import ParticipantSelect from './ParticipantSelect.jsx';
-
+import SportFilter from './SportFilter.jsx';
 import SportSelect from './SportSelect.jsx';
 
 function FootballCompetitionSettings() {
@@ -95,6 +94,8 @@ export default function BackOffice({ profile, profiles, onCreateProfile, onSwitc
   const positionsMatch = matches.find(({ id }) => id === positionsMatchId);
   const [editingMatchId, setEditingMatchId] = useState(null);
   const [matchDraft, setMatchDraft] = useState(null);
+  const [matchSportFilter, setMatchSportFilter] = useState('all');
+  const [matchPositionFilter, setMatchPositionFilter] = useState('all');
   const positionCounts = new Map();
   for (const bet of [...activeBets, ...closedBets]) {
     const matchId = bet.matchId ?? 'legacy-match';
@@ -103,8 +104,17 @@ export default function BackOffice({ profile, profiles, onCreateProfile, onSwitc
   const sortedMatches = [...matches].sort((a, b) =>
     (b.matchDate ?? '').localeCompare(a.matchDate ?? '')
       || (b.matchTime ?? '').localeCompare(a.matchTime ?? ''));
-  const matchRows = sortedMatches.map((match) => ({ match, positionCount: positionCounts.get(match.id) ?? 0 }));
-  if (editingMatchId === 'new') matchRows.unshift({ match: matchDraft, positionCount: 0 });
+  const filteredMatches = sortedMatches
+    .map((match) => ({ match, positionCount: positionCounts.get(match.id) ?? 0 }))
+    .filter(({ match, positionCount }) => {
+      const sport = Object.hasOwn(MATCH_SPORTS, match.sport) ? match.sport : 'unknown';
+      if (matchSportFilter !== 'all' && matchSportFilter !== sport) return false;
+      if (matchPositionFilter === 'all') return true;
+      return matchPositionFilter === 'with' ? positionCount > 0 : positionCount === 0;
+    });
+  const matchRows = editingMatchId === 'new'
+    ? [{ match: matchDraft, positionCount: 0 }, ...filteredMatches]
+    : filteredMatches;
 
   const [marketDraft, setMarketDraft] = useState(null);
   const [marketFilter, setMarketFilter] = useState('all');
@@ -244,8 +254,8 @@ export default function BackOffice({ profile, profiles, onCreateProfile, onSwitc
           {activeTab === 'profiles' && <ProfileMenu profile={profile} profiles={profiles} onCreate={onCreateProfile} onSwitch={onSwitchProfile} />}
           {activeTab === 'matches' && (
             <div className="space-y-4">
-              <div className="flex justify-between items-center mb-6">
-                <h3 className="text-lg font-semibold text-slate-200">Liste des Matchs ({matches.length})</h3>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-lg font-semibold text-slate-200">Liste des matchs ({filteredMatches.length})</h3>
                 <button
                   onClick={() => {
                     const newId = 'new';
@@ -265,6 +275,17 @@ export default function BackOffice({ profile, profiles, onCreateProfile, onSwitc
                 </button>
               </div>
 
+              <div className="flex flex-wrap items-center gap-2">
+                <SportFilter value={matchSportFilter} onChange={setMatchSportFilter} />
+                <select aria-label="Filtrer par présence de positions" value={matchPositionFilter}
+                  onChange={(event) => setMatchPositionFilter(event.target.value)}
+                  className="rounded-md border border-slate-800 bg-slate-950 px-2 py-1.5 text-[10px] text-slate-300">
+                  <option value="all">Tous les matchs</option>
+                  <option value="with">Avec positions</option>
+                  <option value="without">Sans position</option>
+                </select>
+              </div>
+
               <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/50">
                 <table className="w-full text-left text-sm">
                   <thead className="bg-slate-800/50 text-slate-400 uppercase text-[10px] font-bold tracking-wider">
@@ -275,6 +296,11 @@ export default function BackOffice({ profile, profiles, onCreateProfile, onSwitc
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800">
+                    {matchRows.length === 0 && <tr>
+                      <td colSpan={3} className="px-4 py-6 text-center text-slate-400">
+                        {matches.length === 0 ? 'Aucun match enregistré.' : 'Aucun match ne correspond aux filtres.'}
+                      </td>
+                    </tr>}
                     {matchRows.map(({ match, positionCount }) => (
                       <tr key={match.id} className="hover:bg-slate-800/30 transition-colors">
                         <td className="px-4 py-4">
