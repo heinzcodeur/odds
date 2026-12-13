@@ -680,6 +680,64 @@ export function createApiMiddleware({ localKickoffs = false } = {}) {
         });
         return sendJson(response, request.method === 'POST' ? 201 : 200, result);
       }
+      if (request.method === 'GET' && pathname === '/api/statistics/markets') {
+        const statistics = await transaction(false, async (connection) => {
+          const shared = await getState(connection);
+          const [profileRows] = await connection.query("SELECT state_json FROM profiles WHERE id<>'main'");
+          const catalogNames = new Map(shared.marketCatalog.map(({ id, name }) => [id, name]));
+          const groups = new Map();
+          const addPositions = (activeBets = [], closedBets = []) => {
+            for (const [position, closed] of [
+              ...activeBets.map((bet) => [bet, false]),
+              ...closedBets.map((bet) => [bet, true]),
+            ]) {
+              const marketId = position.marketId ?? 'unknown';
+              const key = marketId === 'unknown' ? (position.marketName ?? 'unknown') : marketId;
+              const market = groups.get(key) ?? {
+                key,
+                name: catalogNames.get(marketId) ?? position.marketName ?? 'Marché inconnu',
+                oddsTotal: 0,
+                stakeTotal: 0,
+                count: 0,
+                layLiabilityTotal: 0,
+                layCount: 0,
+                wins: 0,
+                resolvedCount: 0,
+              };
+              const odds = Number(position.entryOdds) || 0;
+              const stake = Number(position.stake) || 0;
+              market.oddsTotal += odds;
+              market.stakeTotal += stake;
+              market.count += 1;
+              if (position.type === 'LAY') {
+                market.layLiabilityTotal += stake * Math.max(0, odds - 1);
+                market.layCount += 1;
+              }
+              if (closed) {
+                const recordedPnL = Number(position.finalPnL);
+                const pnl = Number.isFinite(recordedPnL)
+                  ? recordedPnL
+                  : calculatePnL(position.type, odds, Number(position.exitOdds), stake);
+                if (Number.isFinite(pnl)) {
+                  market.resolvedCount += 1;
+                  if (pnl > 0) market.wins += 1;
+                }
+              }
+              groups.set(key, market);
+            }
+          };
+          addPositions(shared.activeBets, shared.closedBets);
+          for (const { state_json: rawState } of profileRows) {
+            const state = typeof rawState === 'string' ? JSON.parse(rawState) : rawState;
+            addPositions(state?.activeBets, state?.closedBets);
+          }
+          return {
+            profileCount: profileRows.length + 1,
+            markets: [...groups.values()].sort((a, b) => a.name.localeCompare(b.name, 'fr')),
+          };
+        });
+        return sendJson(response, 200, statistics);
+      }
       if (await handleProfiles(request, response, pathname, pool, { getState, saveState })) return;
       if (request.method === 'GET' && pathname === '/api/state') {
         const state = await transaction(false, getState);

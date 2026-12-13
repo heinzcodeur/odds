@@ -90,6 +90,25 @@ function FootballCompetitionSettings() {
 
 export default function BackOffice({ profile, profiles, onCreateProfile, onSwitchProfile, matches, activeBets, closedBets, getExitOdds, pnlFor, onUpdateMatches, marketCatalog, onSaveMarket, initialTab, participants, onAddParticipant, onCreateMatch, getDeletionPlan, onDeleteItem, saveStatus, bankroll, onUpdateBankroll, onClose }) {
   const [activeTab, setActiveTab] = useState(initialTab);
+  const [marketStatistics, setMarketStatistics] = useState(null);
+  const [marketStatisticsLoading, setMarketStatisticsLoading] = useState(false);
+  const [marketStatisticsError, setMarketStatisticsError] = useState('');
+  useEffect(() => {
+    if (activeTab !== 'statistics') return undefined;
+    const controller = new AbortController();
+    setMarketStatisticsLoading(true);
+    setMarketStatisticsError('');
+    fetch('/api/statistics/markets', { signal: controller.signal }).then(async (response) => {
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Chargement des statistiques impossible.');
+      setMarketStatistics(data);
+    }).catch((error) => {
+      if (!controller.signal.aborted) setMarketStatisticsError(error.message);
+    }).finally(() => {
+      if (!controller.signal.aborted) setMarketStatisticsLoading(false);
+    });
+    return () => controller.abort();
+  }, [activeTab]);
   const [positionsMatchId, setPositionsMatchId] = useState(null);
   const positionsMatch = matches.find(({ id }) => id === positionsMatchId);
   const [editingMatchId, setEditingMatchId] = useState(null);
@@ -121,30 +140,7 @@ export default function BackOffice({ profile, profiles, onCreateProfile, onSwitc
   const marketCategories = { ...MATCH_SPORTS, '': 'À classer' };
   const marketsByCategory = Object.fromEntries(Object.keys(marketCategories).map((category) => [category, []]));
   for (const item of marketCatalog) marketsByCategory[marketCategory(item, matches)].push(item);
-  const marketAverages = new Map();
-  for (const bet of [...activeBets, ...closedBets]) {
-    const marketId = bet.marketId ?? 'unknown';
-    const catalogMarket = marketCatalog.find(({ id }) => id === bet.marketId);
-    const key = marketId === 'unknown' ? (bet.marketName ?? 'unknown') : marketId;
-    const market = marketAverages.get(key) ?? {
-      key,
-      name: catalogMarket?.name ?? bet.marketName ?? 'Marché inconnu',
-      oddsTotal: 0,
-      stakeTotal: 0,
-      count: 0,
-      layLiabilityTotal: 0,
-      layCount: 0,
-    };
-    market.oddsTotal += Number(bet.entryOdds) || 0;
-    market.stakeTotal += Number(bet.stake) || 0;
-    market.count += 1;
-    if (bet.type === 'LAY') {
-      market.layLiabilityTotal += (Number(bet.stake) || 0) * Math.max(0, (Number(bet.entryOdds) || 1) - 1);
-      market.layCount += 1;
-    }
-    marketAverages.set(key, market);
-  }
-  const sortedMarketAverages = [...marketAverages.values()].sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  const sortedMarketAverages = marketStatistics?.markets ?? [];
   const [pendingDelete, setPendingDelete] = useState(null);
   const impact = pendingDelete && getDeletionPlan(pendingDelete.type, pendingDelete.key);
 
@@ -558,13 +554,17 @@ export default function BackOffice({ profile, profiles, onCreateProfile, onSwitc
             <section className="space-y-4">
               <div>
                 <h3 className="text-lg font-semibold text-slate-200">Moyennes par marché</h3>
-                <p className="mt-1 text-sm text-slate-400">Positions ouvertes et fermées du profil actuel. La liability moyenne porte sur les positions Lay du marché.</p>
+                <p className="mt-1 text-sm text-slate-400">Tous les profils ({marketStatistics?.profileCount ?? profiles.length} au total), positions ouvertes et fermées. La réussite est calculée sur les positions clôturées avec un résultat positif. La liability moyenne porte sur les positions Lay.</p>
               </div>
-              {sortedMarketAverages.length === 0 ? (
+              {marketStatisticsLoading ? (
+                <p role="status" className="rounded-xl border border-dashed border-slate-800 p-6 text-sm text-slate-400">Chargement des statistiques…</p>
+              ) : marketStatisticsError ? (
+                <p role="alert" className="rounded-xl border border-rose-900/60 bg-rose-950/30 p-4 text-sm text-rose-300">{marketStatisticsError}</p>
+              ) : sortedMarketAverages.length === 0 ? (
                 <p className="rounded-xl border border-dashed border-slate-800 p-6 text-sm text-slate-400">Aucune position à analyser.</p>
               ) : (
                 <div className="overflow-x-auto rounded-xl border border-slate-800">
-                  <table className="w-full min-w-[680px] text-left text-sm">
+                  <table className="w-full min-w-[820px] text-left text-sm">
                     <thead className="bg-slate-900 text-xs uppercase tracking-wide text-slate-400">
                       <tr>
                         <th className="px-4 py-3">Marché</th>
@@ -572,6 +572,7 @@ export default function BackOffice({ profile, profiles, onCreateProfile, onSwitc
                         <th className="px-4 py-3 text-right">Cote moyenne</th>
                         <th className="px-4 py-3 text-right">Mise moyenne</th>
                         <th className="px-4 py-3 text-right">Liability moyenne (Lay)</th>
+                        <th className="px-4 py-3 text-right">Pourcentage de réussite</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-800 bg-slate-950/50">
@@ -582,6 +583,7 @@ export default function BackOffice({ profile, profiles, onCreateProfile, onSwitc
                           <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-200">{(market.oddsTotal / market.count).toFixed(2)}</td>
                           <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-200">{(market.stakeTotal / market.count).toFixed(2)} €</td>
                           <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-200">{market.layCount ? <>{(market.layLiabilityTotal / market.layCount).toFixed(2)} € <span className="font-sans text-xs text-slate-500">({market.layCount} Lay)</span></> : '—'}</td>
+                          <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-200">{market.resolvedCount ? `${((market.wins / market.resolvedCount) * 100).toFixed(1)}% (${market.resolvedCount})` : '—'}</td>
                         </tr>
                       ))}
                     </tbody>
