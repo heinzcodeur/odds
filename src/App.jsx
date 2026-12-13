@@ -854,7 +854,7 @@ export default function App({ onLogout, logoutPending, profile, profiles, onSwit
         </form>
       </dialog>
     )}
-    <Header onLogout={onLogout} logoutPending={logoutPending} bankroll={availableBankroll} isRunning={isRunning} secondsLeft={secondsLeft} onOpenBackOffice={() => setBackOfficeTab('matches')}
+    <Header profileName={profile.name} onLogout={onLogout} logoutPending={logoutPending} bankroll={availableBankroll} onOpenBackOffice={() => setBackOfficeTab('matches')}
       onOpenHistory={() => setHistoryOpen(true)}
       onShowActivePositions={showActivePositions}
       onShowTodayMatches={() => {

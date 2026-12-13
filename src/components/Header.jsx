@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { TrendingUp, Wallet, Database, Menu, History, CalendarDays, Layers, LogOut, Clock3 } from 'lucide-react';
-import { formatTimer } from '../utils/betting.js';
 
 const menuTime = new Intl.DateTimeFormat('fr-FR', {
   timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
@@ -29,7 +28,7 @@ function MenuClock() {
   );
 }
 
-export default function Header({ bankroll, isRunning, secondsLeft, onOpenBackOffice, onOpenHistory, onShowTodayMatches, onShowActivePositions, onLogout, logoutPending }) {
+export default function Header({ profileName, bankroll, onOpenBackOffice, onOpenHistory, onShowTodayMatches, onShowActivePositions, onLogout, logoutPending }) {
   return (
     <header className="sticky top-0 z-50 border-b border-slate-800 bg-slate-900/80 backdrop-blur">
       <div className="mx-auto grid max-w-7xl grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 px-3 py-2 sm:flex sm:min-h-16 sm:px-4 lg:gap-4 lg:px-8">
@@ -52,6 +51,10 @@ export default function Header({ bankroll, isRunning, secondsLeft, onOpenBackOff
             <span className="text-xs font-semibold">Menu</span>
           </summary>
           <nav aria-label="Navigation OddsBoost" className="absolute right-0 top-full z-10 mt-2 w-56 rounded-xl border border-slate-700 bg-slate-900 p-1 shadow-xl">
+            <div className="border-b border-slate-700 px-3 py-2.5">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Profil connecté</div>
+              <div className="truncate text-sm font-semibold text-slate-100" title={profileName}>{profileName}</div>
+            </div>
             {[
               { label: 'Administration', Icon: Database, action: onOpenBackOffice },
               { label: 'Consulter l’historique', Icon: History, action: onOpenHistory },
@@ -93,15 +96,9 @@ export default function Header({ bankroll, isRunning, secondsLeft, onOpenBackOff
           </div>
         </div>
 
-        <div className="flex h-full items-center gap-2 rounded-xl border border-slate-700/60 bg-slate-800/80 px-2 py-1.5 sm:h-auto sm:gap-3 sm:px-4">
-          <span aria-hidden="true" className="relative flex h-2.5 w-2.5 shrink-0">
-            {isRunning && <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />}
-            <span className={`relative inline-flex h-full w-full rounded-full ${isRunning ? 'bg-emerald-500' : 'bg-amber-500'}`} />
-          </span>
-          <div className="leading-tight sm:flex sm:items-center sm:gap-2">
-            <div className="text-[10px] font-medium text-slate-300 sm:text-xs">Boost</div>
-            <div className="whitespace-nowrap font-mono text-sm font-semibold text-emerald-400">{formatTimer(secondsLeft)}</div>
-          </div>
+        <div className="min-w-0 max-w-40 rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-1.5 sm:max-w-56 sm:px-3">
+          <div className="text-[10px] font-semibold uppercase leading-tight text-indigo-300">Profil connecté</div>
+          <div className="truncate text-xs font-semibold text-slate-100 sm:text-sm" title={profileName}>{profileName}</div>
         </div>
         <MenuClock />
         <button
