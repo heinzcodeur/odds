@@ -20,6 +20,7 @@ export default function PositionDetails({
     ['Marché', bet.marketName || 'Non renseigné'],
     ['Type de position', bet.type === 'LAY' ? 'Contre (Lay)' : 'Pour (Back)'],
     ['Date du match', formatMatchDate(bet.matchDate || match?.matchDate, bet.matchTime || match?.matchTime) || 'Non renseignée'],
+    ['Score du match', '1-1'],
     ['Ouverture', bet.timestamp || 'Non renseignée'],
     ['Cote d’entrée', bet.entryOdds.toFixed(2)],
     [exitLabel, exitValue],

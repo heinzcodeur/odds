@@ -87,14 +87,18 @@ async function getState(connection) {
   const activeBets = [];
   const closedBets = [];
   for (const bet of positions) {
+    const createdAt = bet.created_at
+      ? `${String(bet.created_at).replace(' ', 'T')}Z`
+      : null;
     const position = {
       id: bet.id, type: bet.bet_type, tag: bet.tag, targetProfit: bet.target_profit ?? null, entryOdds: bet.entry_odds, stake: bet.stake, timestamp: bet.opened_at_label,
+      ...(createdAt && { createdAt, openedAt: createdAt }),
       marketId: bet.market_id, marketName: bet.market_name_snapshot, categoryId: bet.category_id,
       matchId: bet.match_id, matchName: bet.match_name_snapshot || `${bet.home_team} vs ${bet.away_team}`,
       matchDate: bet.match_date_snapshot || bet.match_date || '',
       matchTime: bet.match_time_snapshot || bet.match_time || '',
       comment: bet.comment ?? '',
-      ...(bet.id.startsWith('kickoff-') && { openedAt: bet.opened_at_label }),
+      ...(!createdAt && bet.id.startsWith('kickoff-') && { openedAt: bet.opened_at_label }),
     };
     if (bet.closed_at_label === null) activeBets.push({ ...position, cashoutOdds: bet.exit_odds });
     else closedBets.push({ ...position, closedAt: bet.closed_at_label, exitOdds: bet.exit_odds, finalPnL: bet.final_pnl });
@@ -120,6 +124,12 @@ function stateRevision(state) {
 function validNumber(value, fallback, min = 0) {
   const number = Number(value);
   return Number.isFinite(number) && number >= min ? number : fallback;
+}
+
+function mysqlDateTime(value) {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? date.toISOString().slice(0, 23).replace('T', ' ') : null;
 }
 
 function normalizeMarkets(source) {
@@ -272,7 +282,7 @@ async function saveState(connection, state, editingProfileId = null) {
     const key = marketKey(match.id, marketId);
     if (!marketRecords.has(key)) marketRecords.set(key, [match.id, marketId, name, null, null, null]);
     positionRecords.set(id, [
-      id, type, entryOdds, stake, String(bet.timestamp ?? ''), match.id, marketId, categoryId, name,
+      id, type, entryOdds, stake, String(bet.timestamp ?? ''), mysqlDateTime(bet.createdAt ?? bet.openedAt), match.id, marketId, categoryId, name,
       String(bet.matchName ?? `${match.homeTeam} vs ${match.awayTeam}`).slice(0, 130),
       String(bet.matchDate ?? match.matchDate).slice(0, 30), String(bet.matchTime ?? match.matchTime).slice(0, 10),
       closedAt, exitOdds, finalPnL, bet.tag === 'dry-run' ? 'dry-run' : 'prod',
@@ -316,8 +326,9 @@ async function saveState(connection, state, editingProfileId = null) {
   await upsert(connection, 'match_markets', 'match_id market_id name_override display_order back_odds lay_odds', marketLinks,
     'name_override display_order back_odds lay_odds');
   await upsert(connection, 'position_categories', 'id name family', [...categoryRecords.values()], 'name family');
-  const positionFields = 'bet_type entry_odds stake opened_at_label match_id market_id category_id market_name_snapshot match_name_snapshot match_date_snapshot match_time_snapshot closed_at_label exit_odds final_pnl tag target_profit comment';
-  await upsert(connection, 'positions', `id ${positionFields}`, [...positionRecords.values()], positionFields);
+  const positionFields = 'bet_type entry_odds stake opened_at_label created_at match_id market_id category_id market_name_snapshot match_name_snapshot match_date_snapshot match_time_snapshot closed_at_label exit_odds final_pnl tag target_profit comment';
+  const mutablePositionFields = positionFields.replace('created_at ', '');
+  await upsert(connection, 'positions', `id ${positionFields}`, [...positionRecords.values()], mutablePositionFields);
   await deleteMissing(connection, 'positions', [...positionRecords.keys()]);
   await connection.execute(`UPDATE settings SET bankroll=?, elapsed_minutes=?, seconds_left=?, is_running=?,
     bet_type=?, entry_odds=?, stake=?, selected_match_id=?, selected_market_id=? WHERE id=1`, [

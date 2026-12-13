@@ -52,6 +52,7 @@ CREATE TABLE positions (
   entry_odds DOUBLE NOT NULL,
   stake DOUBLE NOT NULL,
   opened_at_label TEXT NOT NULL,
+  created_at DATETIME(3) DEFAULT NULL,
   match_id VARCHAR(80) NOT NULL,
   market_id VARCHAR(191) NOT NULL,
   category_id VARCHAR(80) NOT NULL,

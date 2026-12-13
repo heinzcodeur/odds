@@ -9,3 +9,5 @@ twilio_2FA_recovery_code.txt
 # Local credentials and database export
 /db_connect
 /odds_backup.sql
+.vercel
+.env*
