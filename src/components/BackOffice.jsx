@@ -92,6 +92,7 @@ export default function BackOffice({ profile, profiles, onCreateProfile, onSwitc
   const [activeTab, setActiveTab] = useState(initialTab);
   const [statisticsProfileFilter, setStatisticsProfileFilter] = useState('all');
   const [statisticsSportFilter, setStatisticsSportFilter] = useState('all');
+  const [statisticsSort, setStatisticsSort] = useState('positions');
   const [marketStatistics, setMarketStatistics] = useState(null);
   const [marketStatisticsLoading, setMarketStatisticsLoading] = useState(false);
   const [marketStatisticsError, setMarketStatisticsError] = useState('');
@@ -143,7 +144,10 @@ export default function BackOffice({ profile, profiles, onCreateProfile, onSwitc
   const marketCategories = { ...MATCH_SPORTS, '': 'À classer' };
   const marketsByCategory = Object.fromEntries(Object.keys(marketCategories).map((category) => [category, []]));
   for (const item of marketCatalog) marketsByCategory[marketCategory(item, matches)].push(item);
-  const sortedMarketAverages = marketStatistics?.markets ?? [];
+  const sortedMarketAverages = [...(marketStatistics?.markets ?? [])].sort((a, b) =>
+    statisticsSort === 'positions'
+      ? b.count - a.count || a.name.localeCompare(b.name, 'fr')
+      : a.name.localeCompare(b.name, 'fr'));
   const [pendingDelete, setPendingDelete] = useState(null);
   const impact = pendingDelete && getDeletionPlan(pendingDelete.type, pendingDelete.key);
 
@@ -579,6 +583,14 @@ export default function BackOffice({ profile, profiles, onCreateProfile, onSwitc
                     <option value="all">Tous les sports</option>
                     {Object.entries(MATCH_SPORTS).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
                     <option value="unknown">Non classé</option>
+                  </select>
+                </label>
+                <label className="text-sm text-slate-300">
+                  Trier les marchés
+                  <select value={statisticsSort} onChange={(event) => setStatisticsSort(event.target.value)}
+                    className="ml-2 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100">
+                    <option value="positions">Plus de positions d’abord</option>
+                    <option value="alphabetical">Ordre alphabétique</option>
                   </select>
                 </label>
               </div>
