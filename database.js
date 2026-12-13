@@ -715,9 +715,9 @@ export function createApiMiddleware({ localKickoffs = false } = {}) {
               }
               if (closed) {
                 const recordedPnL = Number(position.finalPnL);
-                const pnl = Number.isFinite(recordedPnL)
+                const pnl = position.finalPnL != null && Number.isFinite(recordedPnL)
                   ? recordedPnL
-                  : calculatePnL(position.type, odds, Number(position.exitOdds), stake);
+                  : calculatePnL(position.type, odds, position.exitOdds == null ? null : Number(position.exitOdds), stake);
                 if (Number.isFinite(pnl)) {
                   market.resolvedCount += 1;
                   if (pnl > 0) market.wins += 1;
