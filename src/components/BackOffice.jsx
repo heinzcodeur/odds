@@ -3,7 +3,7 @@ import ProfileMenu from './ProfileMenu.jsx';
 import MatchPositions from './MatchPositions.jsx';
 import { participantsForSport } from '../utils/betTeams.js';
 import React, { useEffect, useState } from 'react';
-import { X, Trash2, Pencil, Save, Plus, Database, Users, Calendar, Layers, Settings } from 'lucide-react';
+import { X, Trash2, Pencil, Save, Plus, Database, Users, Calendar, Layers, Settings, BarChart3 } from 'lucide-react';
 import { MATCH_SPORTS, defaultMatchSchedule, formatMatchDate } from '../utils/betting.js';
 import ParticipantSelect from './ParticipantSelect.jsx';
 import SportFilter from './SportFilter.jsx';
@@ -121,6 +121,30 @@ export default function BackOffice({ profile, profiles, onCreateProfile, onSwitc
   const marketCategories = { ...MATCH_SPORTS, '': 'À classer' };
   const marketsByCategory = Object.fromEntries(Object.keys(marketCategories).map((category) => [category, []]));
   for (const item of marketCatalog) marketsByCategory[marketCategory(item, matches)].push(item);
+  const marketAverages = new Map();
+  for (const bet of [...activeBets, ...closedBets]) {
+    const marketId = bet.marketId ?? 'unknown';
+    const catalogMarket = marketCatalog.find(({ id }) => id === bet.marketId);
+    const key = marketId === 'unknown' ? (bet.marketName ?? 'unknown') : marketId;
+    const market = marketAverages.get(key) ?? {
+      key,
+      name: catalogMarket?.name ?? bet.marketName ?? 'Marché inconnu',
+      oddsTotal: 0,
+      stakeTotal: 0,
+      count: 0,
+      layLiabilityTotal: 0,
+      layCount: 0,
+    };
+    market.oddsTotal += Number(bet.entryOdds) || 0;
+    market.stakeTotal += Number(bet.stake) || 0;
+    market.count += 1;
+    if (bet.type === 'LAY') {
+      market.layLiabilityTotal += (Number(bet.stake) || 0) * Math.max(0, (Number(bet.entryOdds) || 1) - 1);
+      market.layCount += 1;
+    }
+    marketAverages.set(key, market);
+  }
+  const sortedMarketAverages = [...marketAverages.values()].sort((a, b) => a.name.localeCompare(b.name, 'fr'));
   const [pendingDelete, setPendingDelete] = useState(null);
   const impact = pendingDelete && getDeletionPlan(pendingDelete.type, pendingDelete.key);
 
@@ -233,6 +257,14 @@ export default function BackOffice({ profile, profiles, onCreateProfile, onSwitc
           >
             <Layers className="mr-2 inline-block h-4 w-4" />
             Marchés
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('statistics')}
+            className={`px-4 py-3 text-sm font-semibold border-b-2 ${activeTab === 'statistics' ? 'border-emerald-500 text-emerald-400' : 'border-transparent text-slate-400 hover:text-slate-200'}`}
+          >
+            <BarChart3 className="mr-2 inline-block h-4 w-4" />
+            Statistiques
           </button>
           <button
             onClick={() => setActiveTab('settings')}
@@ -519,6 +551,43 @@ export default function BackOffice({ profile, profiles, onCreateProfile, onSwitc
                     </ul>
                   </section>;
                 })}
+            </section>
+          )}
+
+          {activeTab === 'statistics' && (
+            <section className="space-y-4">
+              <div>
+                <h3 className="text-lg font-semibold text-slate-200">Moyennes par marché</h3>
+                <p className="mt-1 text-sm text-slate-400">Positions ouvertes et fermées du profil actuel. La liability moyenne porte sur les positions Lay du marché.</p>
+              </div>
+              {sortedMarketAverages.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-slate-800 p-6 text-sm text-slate-400">Aucune position à analyser.</p>
+              ) : (
+                <div className="overflow-x-auto rounded-xl border border-slate-800">
+                  <table className="w-full min-w-[680px] text-left text-sm">
+                    <thead className="bg-slate-900 text-xs uppercase tracking-wide text-slate-400">
+                      <tr>
+                        <th className="px-4 py-3">Marché</th>
+                        <th className="px-4 py-3 text-right">Positions</th>
+                        <th className="px-4 py-3 text-right">Cote moyenne</th>
+                        <th className="px-4 py-3 text-right">Mise moyenne</th>
+                        <th className="px-4 py-3 text-right">Liability moyenne (Lay)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800 bg-slate-950/50">
+                      {sortedMarketAverages.map((market) => (
+                        <tr key={market.key}>
+                          <th scope="row" className="px-4 py-3 font-medium text-slate-200">{market.name}</th>
+                          <td className="px-4 py-3 text-right tabular-nums text-slate-300">{market.count}</td>
+                          <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-200">{(market.oddsTotal / market.count).toFixed(2)}</td>
+                          <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-200">{(market.stakeTotal / market.count).toFixed(2)} €</td>
+                          <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-200">{market.layCount ? <>{(market.layLiabilityTotal / market.layCount).toFixed(2)} € <span className="font-sans text-xs text-slate-500">({market.layCount} Lay)</span></> : '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </section>
           )}
 
