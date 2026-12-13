@@ -90,6 +90,8 @@ function FootballCompetitionSettings() {
 
 export default function BackOffice({ profile, profiles, onCreateProfile, onSwitchProfile, matches, activeBets, closedBets, getExitOdds, pnlFor, onUpdateMatches, marketCatalog, onSaveMarket, initialTab, participants, onAddParticipant, onCreateMatch, getDeletionPlan, onDeleteItem, saveStatus, bankroll, onUpdateBankroll, onClose }) {
   const [activeTab, setActiveTab] = useState(initialTab);
+  const [statisticsProfileFilter, setStatisticsProfileFilter] = useState('all');
+  const [statisticsSportFilter, setStatisticsSportFilter] = useState('all');
   const [marketStatistics, setMarketStatistics] = useState(null);
   const [marketStatisticsLoading, setMarketStatisticsLoading] = useState(false);
   const [marketStatisticsError, setMarketStatisticsError] = useState('');
@@ -98,7 +100,8 @@ export default function BackOffice({ profile, profiles, onCreateProfile, onSwitc
     const controller = new AbortController();
     setMarketStatisticsLoading(true);
     setMarketStatisticsError('');
-    fetch('/api/statistics/markets', { signal: controller.signal }).then(async (response) => {
+    const params = new URLSearchParams({ profile: statisticsProfileFilter, sport: statisticsSportFilter });
+    fetch(`/api/statistics/markets?${params}`, { signal: controller.signal }).then(async (response) => {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Chargement des statistiques impossible.');
       setMarketStatistics(data);
@@ -108,7 +111,7 @@ export default function BackOffice({ profile, profiles, onCreateProfile, onSwitc
       if (!controller.signal.aborted) setMarketStatisticsLoading(false);
     });
     return () => controller.abort();
-  }, [activeTab]);
+  }, [activeTab, statisticsProfileFilter, statisticsSportFilter]);
   const [positionsMatchId, setPositionsMatchId] = useState(null);
   const positionsMatch = matches.find(({ id }) => id === positionsMatchId);
   const [editingMatchId, setEditingMatchId] = useState(null);
@@ -554,7 +557,30 @@ export default function BackOffice({ profile, profiles, onCreateProfile, onSwitc
             <section className="space-y-4">
               <div>
                 <h3 className="text-lg font-semibold text-slate-200">Moyennes par marché</h3>
-                <p className="mt-1 text-sm text-slate-400">Tous les profils ({marketStatistics?.profileCount ?? profiles.length} au total), positions ouvertes et fermées. La réussite est calculée sur les positions clôturées avec un résultat positif. La liability moyenne porte sur les positions Lay.</p>
+                <p className="mt-1 text-sm text-slate-400">
+                  {statisticsProfileFilter === 'all' ? `Tous les profils (${profiles.length})` : `Profil : ${profiles.find(({ id }) => id === statisticsProfileFilter)?.name ?? profile.name}`}
+                  {' · '}{statisticsSportFilter === 'all' ? 'Tous les sports' : statisticsSportFilter === 'unknown' ? 'Sport non classé' : MATCH_SPORTS[statisticsSportFilter]}
+                  {' · '}Positions ouvertes et fermées. La réussite est calculée sur les positions clôturées avec un résultat positif. La liability moyenne porte sur les positions Lay.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-3">
+                <label className="text-sm text-slate-300">
+                  Profil
+                  <select value={statisticsProfileFilter} onChange={(event) => setStatisticsProfileFilter(event.target.value)}
+                    className="ml-2 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100">
+                    <option value="all">Tous les profils</option>
+                    {profiles.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+                  </select>
+                </label>
+                <label className="text-sm text-slate-300">
+                  Sport
+                  <select value={statisticsSportFilter} onChange={(event) => setStatisticsSportFilter(event.target.value)}
+                    className="ml-2 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100">
+                    <option value="all">Tous les sports</option>
+                    {Object.entries(MATCH_SPORTS).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+                    <option value="unknown">Non classé</option>
+                  </select>
+                </label>
               </div>
               {marketStatisticsLoading ? (
                 <p role="status" className="rounded-xl border border-dashed border-slate-800 p-6 text-sm text-slate-400">Chargement des statistiques…</p>

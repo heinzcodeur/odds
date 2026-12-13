@@ -681,16 +681,23 @@ export function createApiMiddleware({ localKickoffs = false } = {}) {
         return sendJson(response, request.method === 'POST' ? 201 : 200, result);
       }
       if (request.method === 'GET' && pathname === '/api/statistics/markets') {
+        const params = new URL(request.url, 'http://localhost').searchParams;
+        const profileFilter = params.get('profile') ?? 'all';
+        const sportFilter = params.get('sport') ?? 'all';
         const statistics = await transaction(false, async (connection) => {
           const shared = await getState(connection);
-          const [profileRows] = await connection.query("SELECT state_json FROM profiles WHERE id<>'main'");
+          const [profileRows] = await connection.query("SELECT id,state_json FROM profiles WHERE id<>'main'");
           const catalogNames = new Map(shared.marketCatalog.map(({ id, name }) => [id, name]));
+          const matchSports = new Map(shared.matches.map(({ id, sport }) => [id, sport || 'unknown']));
           const groups = new Map();
-          const addPositions = (activeBets = [], closedBets = []) => {
+          const addPositions = (activeBets = [], closedBets = [], profileId) => {
+            if (profileFilter !== 'all' && profileFilter !== profileId) return;
             for (const [position, closed] of [
               ...activeBets.map((bet) => [bet, false]),
               ...closedBets.map((bet) => [bet, true]),
             ]) {
+              const sport = matchSports.get(position.matchId) ?? 'unknown';
+              if (sportFilter !== 'all' && sportFilter !== sport) continue;
               const marketId = position.marketId ?? 'unknown';
               const key = marketId === 'unknown' ? (position.marketName ?? 'unknown') : marketId;
               const market = groups.get(key) ?? {
@@ -726,10 +733,10 @@ export function createApiMiddleware({ localKickoffs = false } = {}) {
               groups.set(key, market);
             }
           };
-          addPositions(shared.activeBets, shared.closedBets);
-          for (const { state_json: rawState } of profileRows) {
+          addPositions(shared.activeBets, shared.closedBets, 'main');
+          for (const { id, state_json: rawState } of profileRows) {
             const state = typeof rawState === 'string' ? JSON.parse(rawState) : rawState;
-            addPositions(state?.activeBets, state?.closedBets);
+            addPositions(state?.activeBets, state?.closedBets, id);
           }
           return {
             profileCount: profileRows.length + 1,
