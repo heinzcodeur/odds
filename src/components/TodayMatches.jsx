@@ -25,8 +25,8 @@ export default function TodayMatches({ matches, selectedMatchId, onSelectMatch, 
     const controller = new AbortController();
     let retry;
     async function loadTodayMatches() {
-      try {
-        const fixtureLists = await Promise.all(['football', 'basketball'].map(async (sport) => {
+      const results = await Promise.all(['football', 'basketball'].map(async (sport) => {
+        try {
           const response = await fetch(`/api/fixtures/today?sport=${sport}`, {
             cache: 'no-store', signal: controller.signal,
           });
@@ -34,13 +34,14 @@ export default function TodayMatches({ matches, selectedMatchId, onSelectMatch, 
           if (!response.ok || data.date !== importDay || !Array.isArray(data.fixtures)) {
             throw new Error(`Calendrier ${sport} indisponible.`);
           }
-          return data.fixtures;
-        }));
-        if (controller.signal.aborted) return;
-        latestImport.current(fixtureLists.flat());
-      } catch {
-        if (!controller.signal.aborted) retry = window.setTimeout(loadTodayMatches, 60_000);
-      }
+          return { fixtures: data.fixtures, failed: false };
+        } catch {
+          return { fixtures: [], failed: true };
+        }
+      }));
+      if (controller.signal.aborted) return;
+      latestImport.current(results.flatMap(({ fixtures }) => fixtures));
+      if (results.some(({ failed }) => failed)) retry = window.setTimeout(loadTodayMatches, 60_000);
     }
     loadTodayMatches();
     return () => {
@@ -48,12 +49,18 @@ export default function TodayMatches({ matches, selectedMatchId, onSelectMatch, 
       window.clearTimeout(retry);
     };
   }, [importDay]);
+  const parisNow = parisTime.replace(' ', 'T');
+  const nextDayCutoff = parisClock.format(now + 24 * 60 * 60_000).replace(' ', 'T');
   const cutoff = parisClock.format(now - 135 * 60_000).replace(' ', 'T');
   const todayMatches = matches
-    .filter(({ matchDate, matchTime }) => matchDate === today
-      && /^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(matchTime)
-      && `${matchDate}T${matchTime.length === 5 ? matchTime + ':00' : matchTime}` > cutoff)
-    .sort((a, b) => a.matchTime.localeCompare(b.matchTime));
+    .filter(({ matchDate, matchTime, sport }) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(matchDate)
+        || !/^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(matchTime)) return false;
+      const startsAt = `${matchDate}T${matchTime.length === 5 ? matchTime + ':00' : matchTime}`;
+      return (matchDate === today && startsAt > cutoff)
+        || (sport === 'basketball' && startsAt > parisNow && startsAt <= nextDayCutoff);
+    })
+    .sort((a, b) => `${a.matchDate}T${a.matchTime}`.localeCompare(`${b.matchDate}T${b.matchTime}`));
   const upcoming = todayMatches.filter((match) => sportFilter === 'all'
     || (match.sport ?? 'football') === sportFilter);
 
@@ -75,7 +82,10 @@ export default function TodayMatches({ matches, selectedMatchId, onSelectMatch, 
             <li key={match.id}>
               <button type="button" aria-pressed={match.id === selectedMatchId} onClick={() => onSelectMatch(match.id)}
                 className="flex h-12 w-full items-center gap-3 rounded-lg border border-slate-800 bg-slate-950 px-3 py-1 text-left text-sm leading-tight text-slate-200 hover:border-indigo-400 aria-pressed:border-indigo-500 lg:h-auto lg:py-2 lg:leading-normal">
-                <span className="shrink-0 font-mono text-indigo-300">{match.matchTime.slice(0, 5)}</span>
+                <span className="shrink-0 font-mono text-indigo-300">
+                  {match.matchDate !== today && <span className="mr-1 text-[10px] text-slate-400">{match.matchDate.slice(8, 10)}/{match.matchDate.slice(5, 7)}</span>}
+                  {match.matchTime.slice(0, 5)}
+                </span>
                 <span className="line-clamp-2 min-w-0 break-words lg:line-clamp-none">{match.homeTeam} – {match.awayTeam}</span>
                 <span className="ml-auto shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-400">
                   {match.sport === 'basketball' ? 'Basket' : 'Football'}
