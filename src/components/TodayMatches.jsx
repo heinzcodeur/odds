@@ -9,6 +9,7 @@ const parisClock = new Intl.DateTimeFormat('sv-SE', {
 
 export default function TodayMatches({ matches, selectedMatchId, onSelectMatch, loaded, onImport }) {
   const [now, setNow] = useState(Date.now);
+  const [sportFilter, setSportFilter] = useState('all');
   const latestImport = useRef(onImport);
   useEffect(() => { latestImport.current = onImport; }, [onImport]);
   useEffect(() => {
@@ -23,37 +24,51 @@ export default function TodayMatches({ matches, selectedMatchId, onSelectMatch, 
     if (!importDay) return;
     const controller = new AbortController();
     let retry;
-    async function loadFootballMatches() {
+    async function loadTodayMatches() {
       try {
-        const response = await fetch('/api/fixtures/today?sport=football', {
-          cache: 'no-store', signal: controller.signal,
-        });
-        const data = await response.json();
-        if (!response.ok || data.date !== importDay || !Array.isArray(data.fixtures)) {
-          throw new Error('Calendrier de football indisponible.');
-        }
+        const fixtureLists = await Promise.all(['football', 'basketball'].map(async (sport) => {
+          const response = await fetch(`/api/fixtures/today?sport=${sport}`, {
+            cache: 'no-store', signal: controller.signal,
+          });
+          const data = await response.json();
+          if (!response.ok || data.date !== importDay || !Array.isArray(data.fixtures)) {
+            throw new Error(`Calendrier ${sport} indisponible.`);
+          }
+          return data.fixtures;
+        }));
         if (controller.signal.aborted) return;
-        latestImport.current(data.fixtures);
+        latestImport.current(fixtureLists.flat());
       } catch {
-        if (!controller.signal.aborted) retry = window.setTimeout(loadFootballMatches, 60_000);
+        if (!controller.signal.aborted) retry = window.setTimeout(loadTodayMatches, 60_000);
       }
     }
-    loadFootballMatches();
+    loadTodayMatches();
     return () => {
       controller.abort();
       window.clearTimeout(retry);
     };
   }, [importDay]);
   const cutoff = parisClock.format(now - 135 * 60_000).replace(' ', 'T');
-  const upcoming = matches
+  const todayMatches = matches
     .filter(({ matchDate, matchTime }) => matchDate === today
       && /^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(matchTime)
       && `${matchDate}T${matchTime.length === 5 ? matchTime + ':00' : matchTime}` > cutoff)
     .sort((a, b) => a.matchTime.localeCompare(b.matchTime));
+  const upcoming = todayMatches.filter((match) => sportFilter === 'all'
+    || (match.sport ?? 'football') === sportFilter);
 
   return (
     <section id="today-matches" tabIndex={-1} aria-labelledby="today-matches-title" className="order-1 shrink-0 scroll-mt-32 rounded-2xl border border-slate-800 bg-slate-900 p-4 shadow-xl lg:p-5">
-      <h3 id="today-matches-title" className="mb-3 text-base font-semibold text-slate-200">Matchs du jour</h3>
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h3 id="today-matches-title" className="text-base font-semibold text-slate-200">Matchs du jour</h3>
+        <label className="sr-only" htmlFor="today-matches-sport">Filtrer les matchs par sport</label>
+        <select id="today-matches-sport" value={sportFilter} onChange={(event) => setSportFilter(event.target.value)}
+          className="max-w-32 rounded-md border border-slate-800 bg-slate-950 px-2 py-1.5 text-[10px] text-slate-300">
+          <option value="all">Tous</option>
+          <option value="football">Football</option>
+          <option value="basketball">Basket</option>
+        </select>
+      </div>
       {upcoming.length ? (
         <ul className="max-h-[23.25rem] space-y-1.5 overflow-y-auto lg:max-h-44 lg:space-y-2">
           {upcoming.map((match) => (
@@ -62,8 +77,11 @@ export default function TodayMatches({ matches, selectedMatchId, onSelectMatch, 
                 className="flex h-12 w-full items-center gap-3 rounded-lg border border-slate-800 bg-slate-950 px-3 py-1 text-left text-sm leading-tight text-slate-200 hover:border-indigo-400 aria-pressed:border-indigo-500 lg:h-auto lg:py-2 lg:leading-normal">
                 <span className="shrink-0 font-mono text-indigo-300">{match.matchTime.slice(0, 5)}</span>
                 <span className="line-clamp-2 min-w-0 break-words lg:line-clamp-none">{match.homeTeam} – {match.awayTeam}</span>
+                <span className="ml-auto shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-400">
+                  {match.sport === 'basketball' ? 'Basket' : 'Football'}
+                </span>
                 {match.id.startsWith('demo-kickoff-') && (
-                  <span className="ml-auto shrink-0 text-xs text-slate-400">
+                  <span className="shrink-0 text-xs text-slate-400">
                     {parisTime.slice(11, 16) < match.matchTime.slice(0, 5) ? 'Test à venir' : 'Test démarré'}
                   </span>
                 )}
@@ -71,7 +89,9 @@ export default function TodayMatches({ matches, selectedMatchId, onSelectMatch, 
             </li>
           ))}
         </ul>
-      ) : <p className="text-xs text-slate-400">Aucun match à afficher.</p>}
+      ) : <p className="text-xs text-slate-400">{todayMatches.length
+        ? 'Aucun match pour ce sport.'
+        : 'Aucun match à afficher.'}</p>}
     </section>
   );
 }
