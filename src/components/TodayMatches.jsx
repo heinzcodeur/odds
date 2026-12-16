@@ -77,7 +77,7 @@ export default function TodayMatches({ matches, selectedMatchId, onSelectMatch, 
         </select>
       </div>
       {upcoming.length ? (
-        <ul className="max-h-[23.25rem] space-y-1.5 overflow-y-auto lg:max-h-44 lg:space-y-2">
+        <ul className="max-h-[26rem] space-y-1.5 overflow-y-auto lg:max-h-56 lg:space-y-2">
           {upcoming.map((match) => (
             <li key={match.id}>
               <button type="button" aria-pressed={match.id === selectedMatchId} onClick={() => onSelectMatch(match.id)}
